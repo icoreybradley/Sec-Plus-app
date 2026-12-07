@@ -73,3 +73,12 @@ test('cast: media detection keeps http(s), flags blob-only players', () => {
   assert.equal(guessContentType('https://x.org/live.m3u8?token=1'), 'application/x-mpegURL');
   assert.equal(normalizeMedia(null, 'https://x.org/direct.webm', 't').media[0].contentType, 'video/webm');
 });
+
+test('cast discovery: searches every real network adapter, never loopback', () => {
+  const { localAddresses } = require('../src/main/cast/discovery');
+  const os = require('node:os');
+  const addrs = localAddresses();
+  const expected = Object.values(os.networkInterfaces()).flat().filter((i) => (i.family === 'IPv4' || i.family === 4) && !i.internal).map((i) => i.address);
+  assert.deepEqual(addrs.sort(), [...new Set(expected)].sort());
+  assert.ok(!addrs.includes('127.0.0.1'));
+});

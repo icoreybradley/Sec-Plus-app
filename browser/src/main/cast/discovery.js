@@ -16,6 +16,7 @@
 
 const dgram = require('node:dgram');
 const net = require('node:net');
+const os = require('node:os');
 const makeMdns = require('multicast-dns');
 const { parseDescription, fetchText, AVT } = require('./dlna');
 
@@ -37,19 +38,31 @@ function cleanName(s, fallback) {
   return (name || fallback).slice(0, 80);
 }
 
+/**
+ * IPv4 addresses of this computer's network adapters (Wi-Fi, Ethernet, and
+ * virtual ones like VPN or Hyper-V adapters).
+ *
+ * Why this matters: a multicast "search" packet only goes out ONE adapter.
+ * If we let the OS choose, it picks the default route, which is the VPN
+ * tunnel when a VPN is on, and the TVs on your Wi-Fi never hear it.
+ * So we send the search out of every adapter.
+ */
+function localAddresses() {
+  const out = new Set();
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const iface of list || []) {
+      const v4 = iface.family === 'IPv4' || iface.family === 4;
+      if (v4 && !iface.internal) out.add(iface.address);
+    }
+  }
+  return [...out];
+}
+
 /** Find Chromecasts. Resolves with [{ id, type, name, host, port }]. */
-function discoverChromecasts(timeoutMs = 3000) {
+function discoverChromecasts(timeoutMs = 3000, addresses = localAddresses()) {
   return new Promise((resolve) => {
     const found = new Map();
-    let mdns;
-    try {
-      mdns = makeMdns();
-    } catch {
-      resolve([]);
-      return;
-    }
-    mdns.on('error', () => {});
-    mdns.on('response', (res, rinfo) => {
+    const onResponse = (res, rinfo) => {
       const records = [...(res.answers || []), ...(res.additionals || [])];
       const ptr = records.find((r) => r.type === 'PTR' && r.name === '_googlecast._tcp.local');
       if (!ptr) return;
@@ -63,9 +76,9 @@ function discoverChromecasts(timeoutMs = 3000) {
       let name = '';
       let id = instance;
       for (const entry of (txt && txt.data) || []) {
-        const s = Buffer.isBuffer(entry) ? entry.toString('utf8') : String(entry);
-        if (s.startsWith('fn=')) name = s.slice(3);
-        if (s.startsWith('id=')) id = s.slice(3);
+        const str = Buffer.isBuffer(entry) ? entry.toString('utf8') : String(entry);
+        if (str.startsWith('fn=')) name = str.slice(3);
+        if (str.startsWith('id=')) id = str.slice(3);
       }
       found.set(id, {
         id: `cc:${id}`,
@@ -74,22 +87,45 @@ function discoverChromecasts(timeoutMs = 3000) {
         host,
         port: (srv && srv.data.port) || 8009,
       });
-    });
-    mdns.query({ questions: [{ name: '_googlecast._tcp.local', type: 'PTR' }] });
+    };
+
+    // One mDNS socket per adapter (or the OS default if we found none).
+    const instances = [];
+    for (const address of addresses.length ? addresses : [null]) {
+      try {
+        const m = makeMdns(address ? { interface: address, bind: '0.0.0.0' } : {});
+        m.on('error', () => {});
+        m.on('warning', () => {});
+        m.on('response', onResponse);
+        instances.push(m);
+      } catch {
+        /* adapter can't do multicast: skip it */
+      }
+    }
+    const query = () => {
+      for (const m of instances) {
+        try {
+          m.query({ questions: [{ name: '_googlecast._tcp.local', type: 'PTR' }] });
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    query();
+    const again = setTimeout(query, 1000); // UDP can drop packets: ask twice
     setTimeout(() => {
-      mdns.destroy();
+      clearTimeout(again);
+      for (const m of instances) m.destroy();
       resolve([...found.values()]);
     }, timeoutMs);
   });
 }
 
 /** Find DLNA renderers. Resolves with [{ id, type, name, host, controlUrl }]. */
-function discoverDlna(timeoutMs = 3000) {
+function discoverDlna(timeoutMs = 3000, addresses = localAddresses()) {
   return new Promise((resolve) => {
     const locations = new Map(); // location -> responder ip
-    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    socket.on('error', () => {});
-    socket.on('message', (buf, rinfo) => {
+    const onMessage = (buf, rinfo) => {
       const text = buf.toString('utf8', 0, Math.min(buf.length, 4096));
       const loc = /^location:\s*(\S+)/im.exec(text);
       if (!loc || !isPrivateIp(rinfo.address)) return;
@@ -99,21 +135,46 @@ function discoverDlna(timeoutMs = 3000) {
       } catch {
         /* ignore junk */
       }
-    });
+    };
     const search = Buffer.from(
       'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n' +
         `MX: 2\r\nST: ${AVT}\r\n\r\n`,
     );
-    socket.bind(0, () => {
-      try {
-        socket.setMulticastTTL(2);
-        socket.send(search, 1900, '239.255.255.250');
-      } catch {
-        /* no multicast route: nothing will be found */
-      }
-    });
+
+    // One socket per adapter, each sending its search out of that adapter.
+    const sockets = [];
+    for (const address of addresses.length ? addresses : [null]) {
+      const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      socket.on('error', () => {});
+      socket.on('message', onMessage);
+      const send = () => {
+        try {
+          socket.send(search, 1900, '239.255.255.250');
+        } catch {
+          /* socket closed */
+        }
+      };
+      socket.bind(0, address || undefined, () => {
+        try {
+          if (address) socket.setMulticastInterface(address);
+          socket.setMulticastTTL(2);
+          send();
+          setTimeout(send, 1000); // ask twice
+        } catch {
+          /* no multicast on this adapter */
+        }
+      });
+      sockets.push(socket);
+    }
+
     setTimeout(async () => {
-      socket.close();
+      for (const socket of sockets) {
+        try {
+          socket.close();
+        } catch {
+          /* already closed */
+        }
+      }
       const devices = await Promise.all(
         [...locations].map(async ([location, host]) => {
           try {
@@ -136,4 +197,4 @@ async function discoverAll(timeoutMs = 3000) {
   return [...cc, ...dlna];
 }
 
-module.exports = { discoverAll, discoverChromecasts, discoverDlna, isPrivateIp, cleanName };
+module.exports = { discoverAll, discoverChromecasts, discoverDlna, isPrivateIp, cleanName, localAddresses };

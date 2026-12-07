@@ -274,7 +274,12 @@ function renderCast() {
   if (c.scanning && c.devices.length === 0) {
     devBox.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spin-inline' }), 'Looking for TVs on your Wi-Fi…'));
   } else if (c.devices.length === 0) {
-    devBox.replaceChildren(h('div', { class: 'empty' }, 'No TVs found. Make sure your TV is on and on the same Wi-Fi as this computer.'));
+    devBox.replaceChildren(
+      h('div', { class: 'empty' },
+        'No TVs found. Check: the TV is on and on the same Wi-Fi (not a guest network); ' +
+        'your VPN allows local network access (or pause it to test); ' +
+        'and Harbor is allowed through your firewall on private networks.'),
+    );
   } else {
     devBox.replaceChildren(
       ...c.devices.map((d) => {
