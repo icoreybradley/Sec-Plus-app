@@ -5,15 +5,69 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux"
   },
   "license": "MIT",
   "devDependencies": {
-    "electron": "^45.6.1"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "multicast-dns": "^7.2.5"
   },
-  "productName": "Harbor"
+  "productName": "Harbor",
+  "author": "Harbor contributors",
+  "build": {
+    "appId": "io.github.harborbrowser",
+    "productName": "Harbor",
+    "copyright": "Copyright © 2026 Harbor contributors",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Harbor",
+      "artifactName": "Harbor-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Harbor-Portable-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png",
+      "category": "Network"
+    }
+  }
 }

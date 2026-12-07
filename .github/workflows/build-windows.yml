@@ -1,0 +1,46 @@
+# Builds the Harbor browser's Windows installer on a real Windows machine.
+# Download the result from the run's "Artifacts" section on GitHub.
+name: Build Harbor for Windows
+
+on:
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+  push:
+    paths:
+      - "browser/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: browser
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: browser/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build installer and portable app
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harbor-Windows
+          path: |
+            browser/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30

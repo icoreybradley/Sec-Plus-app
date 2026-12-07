@@ -26,6 +26,21 @@ Run the tests (no TV or internet needed):
 npm test
 ```
 
+## Install on Windows
+
+Every push that changes `browser/` builds Windows versions automatically on GitHub:
+
+1. On GitHub, open the repo's **Actions** tab, then **Build Harbor for Windows**, then the latest green run.
+2. Under **Artifacts**, download **Harbor-Windows** (a zip) and unzip it. Inside:
+   - `Harbor-Setup-0.1.0.exe`: installer with Start Menu and desktop shortcuts
+   - `Harbor-Portable-0.1.0.exe`: runs without installing (good for USB sticks or testing)
+3. Windows will show **"Windows protected your PC"** because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
+4. The first time you cast, Windows Firewall asks about network access. Allow **Private networks** so Harbor can find your TVs.
+
+To build on a Windows PC yourself: `npm install`, then `npm run dist:win`. Output goes to `dist/`.
+
+**About the SmartScreen warning:** it goes away once the app is signed with a code-signing certificate. Options: Microsoft's **Azure Trusted Signing** (about $10/month, the cheapest), or a traditional OV/EV certificate (about $200–400/year). Signing proves the installer came from you and wasn't tampered with: integrity and non-repudiation from Security+.
+
 ## Set up your VPN
 
 Harbor ships with a **placeholder server** (`vpn.example.com`) and won't let you switch the VPN on until you replace it.
