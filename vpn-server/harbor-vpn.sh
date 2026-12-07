@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 #
-# Harbor VPN server: turns a fresh Ubuntu 24.04 cloud server into a hardened
-# WireGuard VPN, and creates config files (plus QR codes) for your devices.
+# Harbor VPN server: turns a fresh Ubuntu 24.04 cloud server or a Raspberry Pi
+# (Raspberry Pi OS) into a hardened WireGuard VPN, and creates config files
+# (plus QR codes) for your devices.
 #
-# Usage (as root on the server):
+# Usage (as root on the server; on a Raspberry Pi put "sudo" in front):
+#   bash harbor-vpn.sh ddns               # home servers: set up a free DuckDNS name first
 #   bash harbor-vpn.sh setup              # one-time: install + harden + first 2 devices
 #   bash harbor-vpn.sh add <device-name>  # add another device (e.g. laptop)
 #   bash harbor-vpn.sh show <device-name> # show a device's QR code again
@@ -44,11 +46,13 @@ valid_name() {
 
 public_iface() { ip -4 route show default | awk '{for (i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}'; }
 
+lan_ip() { ip -4 addr show "$(public_iface)" | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}'; }
+
 public_ip() {
   local ip
   # Ask the internet what our public address is; fall back to the interface address.
   ip=$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)
-  [[ $ip =~ ^[0-9]+(\.[0-9]+){3}$ ]] || ip=$(ip -4 addr show "$(public_iface)" | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')
+  [[ $ip =~ ^[0-9]+(\.[0-9]+){3}$ ]] || ip=$(lan_ip)
   echo "$ip"
 }
 
@@ -189,10 +193,84 @@ status() {
   ls "$CLIENT_DIR" 2>/dev/null | sed 's/\.conf$//; s/^/  /'
 }
 
+# Home internet addresses change every so often. DuckDNS (free) gives you a
+# name like "myhome.duckdns.org" that this Pi keeps pointed at your address.
+ddns() {
+  need_root ddns
+  local sub token resp
+  echo "1. Go to https://www.duckdns.org and sign in."
+  echo "2. Create a subdomain (e.g. 'harbor-yourname') and copy your token."
+  echo
+  read -r -p "Subdomain (only the part before .duckdns.org): " sub
+  sub=${sub%.duckdns.org}
+  [[ $sub =~ ^[a-z0-9-]{1,63}$ ]] || die "Subdomain: lowercase letters, numbers and - only"
+  # The token works like a password: read it hidden, so it never appears on
+  # screen or in your shell history.
+  read -r -s -p "Token (hidden while you type): " token
+  echo
+  [[ $token =~ ^[0-9a-fA-F-]{36}$ ]] || die "That doesn't look like a DuckDNS token"
+
+  umask 077
+  mkdir -p /etc/harbor
+  printf 'DUCKDNS_DOMAIN=%s\nDUCKDNS_TOKEN=%s\n' "$sub" "$token" > /etc/harbor/duckdns.conf
+  chmod 600 /etc/harbor/duckdns.conf
+
+  # The updater passes the URL (which contains the token) to curl on stdin,
+  # not on the command line, so other users can't see it in the process list.
+  cat > /usr/local/sbin/harbor-ddns-update <<'UPDATER'
+#!/bin/sh
+. /etc/harbor/duckdns.conf
+printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip="\n' "$DUCKDNS_DOMAIN" "$DUCKDNS_TOKEN" |
+  curl -fsS --max-time 20 -K -
+UPDATER
+  chmod 700 /usr/local/sbin/harbor-ddns-update
+
+  cat > /etc/systemd/system/harbor-ddns.service <<'UNIT'
+[Unit]
+Description=Update DuckDNS with this home's address
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/harbor-ddns-update
+UNIT
+  cat > /etc/systemd/system/harbor-ddns.timer <<'UNIT'
+[Unit]
+Description=Update DuckDNS every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+  resp=$(/usr/local/sbin/harbor-ddns-update 2>/dev/null) || resp=""
+  [[ $resp == OK ]] || die "DuckDNS said '${resp:-no answer}'. Check the subdomain and token, then run ddns again."
+  systemctl daemon-reload
+  systemctl enable --now harbor-ddns.timer >/dev/null
+
+  mkdir -p "$WG_DIR"
+  chmod 700 "$WG_DIR"
+  echo "$sub.duckdns.org" > "$WG_DIR/endpoint"
+  # Point devices that already exist at the new name.
+  if compgen -G "$CLIENT_DIR/*.conf" >/dev/null; then
+    sed -i "s/^Endpoint = .*:/Endpoint = $sub.duckdns.org:/" "$CLIENT_DIR"/*.conf
+    warn "Existing devices updated. Re-import them (bash $0 show <name>)."
+  fi
+  say "DuckDNS ready: $sub.duckdns.org now follows your home address."
+  echo "Next: sudo bash $0 setup"
+}
+
 setup() {
   need_root setup
   . /etc/os-release
-  [[ ${ID:-} == ubuntu ]] || warn "Tested on Ubuntu 24.04; you have ${PRETTY_NAME:-unknown}. Continuing."
+  case ${ID:-} in
+    ubuntu | debian | raspbian) ;;
+    *) warn "Built for Ubuntu 24.04 / Raspberry Pi OS; you have ${PRETTY_NAME:-unknown}. Continuing." ;;
+  esac
 
   say "Installing packages (WireGuard, firewall, fail2ban, auto-updates)"
   export DEBIAN_FRONTEND=noninteractive
@@ -209,6 +287,11 @@ EOF
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:00";
 EOF
+  # Raspberry Pi OS: also auto-install updates from the Raspberry Pi archive
+  # (kernel and firmware fixes), not only from Debian's security archive.
+  if grep -rqs archive.raspberrypi /etc/apt/sources.list /etc/apt/sources.list.d/; then
+    echo 'Unattended-Upgrade::Origins-Pattern { "origin=Raspberry Pi Foundation"; };' > /etc/apt/apt.conf.d/53harbor-raspi
+  fi
 
   say "Turning on fail2ban (bans IPs that keep failing SSH logins)"
   cat > /etc/fail2ban/jail.d/harbor.local <<'EOF'
@@ -233,7 +316,12 @@ EOF
   local iface endpoint
   iface=$(public_iface)
   [[ -n $iface ]] || die "Couldn't find the server's internet interface"
-  endpoint=$(public_ip)
+  # Endpoint = the address devices connect to. Keep a DuckDNS name if one was set.
+  if [[ -s $WG_DIR/endpoint ]] && ! grep -qE '^[0-9.]+$' "$WG_DIR/endpoint"; then
+    endpoint=$(cat "$WG_DIR/endpoint")
+  else
+    endpoint=${HARBOR_ENDPOINT:-$(public_ip)}
+  fi
   [[ -n $endpoint ]] || die "Couldn't find the server's public IP"
 
   umask 077
@@ -266,6 +354,22 @@ EOF
   echo
   echo "Next: import 'phone' into Harbor on Android, and 'computer' into the"
   echo "WireGuard app on your PC. Add more devices with: bash $0 add <name>"
+  router_help
+}
+
+# Behind a home router? Then the router must pass VPN traffic to this device.
+router_help() {
+  local lan pub
+  lan=$(lan_ip)
+  pub=$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)
+  [[ -n $pub && $lan != "$pub" ]] || return 0
+  say "One router setting needed (this server is on a home network)"
+  echo "In your router's settings, find 'Port forwarding' (or 'Virtual server' / 'NAT') and add:"
+  echo "    Protocol: UDP    External port: $WG_PORT    Internal IP: $lan    Internal port: $WG_PORT"
+  echo "Also give this device a fixed address: find 'DHCP reservation' and reserve $lan for it."
+  if grep -qE '^[0-9.]+$' "$WG_DIR/endpoint" 2>/dev/null; then
+    warn "Home addresses change. Run 'sudo bash $0 ddns' to get a name that follows your address."
+  fi
 }
 
 main() {
@@ -276,7 +380,8 @@ main() {
     show) need_root; [[ -n ${2:-} ]] || die "Usage: $0 show <device-name>"; show_client "$2" ;;
     remove) need_root; [[ -n ${2:-} ]] || die "Usage: $0 remove <device-name>"; remove_client "$2" ;;
     status) need_root; status ;;
-    *) sed -n '2,13p' "$0"; exit 1 ;;
+    ddns) ddns ;;
+    *) sed -n '2,15p' "$0"; exit 1 ;;
   esac
 }
 

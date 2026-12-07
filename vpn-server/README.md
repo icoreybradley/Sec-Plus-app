@@ -1,4 +1,6 @@
-# Your own VPN server (about $5/month)
+# Your own VPN server: a $5/month cloud server or a Raspberry Pi at home
+
+**Have a Raspberry Pi?** Skip to [Option B: Raspberry Pi at home](#option-b-raspberry-pi-at-home). The steps below (Option A) are for a cloud server.
 
 `harbor-vpn.sh` turns a fresh cloud server into a hardened **WireGuard** VPN in one command, then gives you a QR code for your phone and a config file for your PC.
 
@@ -70,7 +72,7 @@ sha256sum harbor-vpn.sh
 The output must be exactly:
 
 ```
-6f6bfc3b5f01503dd3019a9a1ce0168564f5c2d54d1ad47b6545e5f20ef371cd
+6952e1d2d9b4e8c02984e3567c7cd1e2cba35eb98d8867ca145b466d6ae37f3c
 ```
 
 If it's different, **stop**: the file was changed. (That's integrity checking, straight out of Security+.) If it matches, run:
@@ -98,6 +100,97 @@ The desktop Harbor app's VPN switch uses proxies, so for your PC use the **offic
 2. On the server, show the computer config: `bash harbor-vpn.sh show computer`
 3. In the WireGuard app: **Add Tunnel → Add empty tunnel…**, delete what's there, paste everything between the `-----` lines, name it `harbor`, and **Save**.
 4. Click **Activate**. Keep Harbor's own VPN switch **off**: your traffic already goes through WireGuard.
+
+## Option B: Raspberry Pi at home
+
+A Pi 3 or newer works. It costs nothing extra if you already own one, uses about as much power as a phone charger, and later it can also block ads for every device in your house.
+
+**What's different from a cloud server:** your VPN traffic leaves through your **home** internet. So it protects you on public Wi-Fi (coffee shops, hotels, airports) and lets you reach home devices while you're away, but your home internet provider can still see where your traffic goes.
+
+### B0. Make sure your home can receive connections (2 minutes)
+1. Log in to your router (often `192.168.1.1` or `192.168.0.1`; it's usually on a sticker on the router) and find the **WAN / Internet IP**.
+2. On any device at home, visit **whatismyip.com**.
+3. **Same number:** ✅ continue. **Different**, or the router shows `100.64.x.x`–`100.127.x.x` or `10.x.x.x`: your provider shares one address among customers (CGNAT) and outside connections can't reach your Pi. Stop here and ask for the workaround.
+
+### B1. Make an SSH key
+Same as [Step 2](#step-2-make-an-ssh-key-on-your-windows-pc) above.
+
+### B2. Put a fresh system on the Pi's memory card
+This **erases the card**: copy off anything you want to keep first.
+
+1. On your PC, install **Raspberry Pi Imager** from raspberrypi.com/software.
+2. Put the Pi's microSD card in your PC (a USB card reader works).
+3. In Imager choose:
+   - **Device:** your Pi model (e.g. Raspberry Pi 3)
+   - **Operating system:** *Raspberry Pi OS (other)* → **Raspberry Pi OS Lite (64-bit)**. "Lite" has no desktop: smaller, faster, and less to attack.
+   - **Storage:** the microSD card
+4. When it asks to **customise settings**, click **Edit settings**:
+   - **Hostname:** `harbor-vpn`
+   - **Username and password:** pick your own (not `pi`), with a strong password
+   - **Wireless LAN:** leave off (you'll use the cable)
+   - **Services** tab: turn on **Enable SSH**, choose **Allow public-key authentication only**, and paste your `ssh-ed25519 …` key
+5. Write the card, put it back in the Pi, connect the Pi to your **switch with an Ethernet cable**, then plug in power. Give it 2–3 minutes for the first start.
+
+> Your add-on screen may stay blank with the fresh system: it needs its own driver. The VPN doesn't need the screen; you'll manage the Pi from your PC.
+
+### B3. Give the Pi a fixed address on your network
+In your router, find **DHCP reservation** (sometimes "Address reservation" or "Static lease"), find the device named `harbor-vpn`, and reserve its current address. Write it down, e.g. `192.168.1.50`.
+
+### B4. Get a free DuckDNS name
+Home internet addresses change now and then. A DuckDNS name follows your address automatically.
+
+1. Go to **duckdns.org** and sign in (GitHub or Google works).
+2. Create a subdomain, e.g. `harbor-yourname`.
+3. Keep the page open: you'll need the **token** shown at the top. Treat it like a password.
+
+### B5. Log in to the Pi and run the setup
+In PowerShell on your PC:
+
+```powershell
+ssh yourusername@harbor-vpn.local
+```
+
+(If `harbor-vpn.local` isn't found, use the address from B3: `ssh yourusername@192.168.1.50`.)
+
+Then, **on the Pi**:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/icoreybradley/Sec-Plus-app/ccr-c09aace0-znzlh6/vpn-server/harbor-vpn.sh
+sha256sum harbor-vpn.sh
+```
+
+It must print exactly:
+
+```
+6952e1d2d9b4e8c02984e3567c7cd1e2cba35eb98d8867ca145b466d6ae37f3c
+```
+
+If it matches:
+
+```bash
+sudo bash harbor-vpn.sh ddns     # paste your subdomain, then your token (hidden as you type)
+sudo bash harbor-vpn.sh setup    # 3-10 minutes on a Pi 3
+```
+
+At the end it prints the QR codes, and the **one router setting** you need.
+
+### B6. Forward the VPN port on your router
+In your router's **Port forwarding** section (sometimes "Virtual server" or "NAT"), add:
+
+| Setting | Value |
+|---|---|
+| Protocol | **UDP** |
+| External port | **51820** |
+| Internal IP | your Pi's address from B3 |
+| Internal port | **51820** |
+
+This is the only door you open, and it's safe: WireGuard silently ignores anything that doesn't carry one of your keys, so to scanners the port looks closed.
+
+### B7. Connect your devices
+Same as [Step 5](#step-5-connect-your-phone-harbor-for-android) (phone) and [Step 6](#step-6-connect-your-windows-pc) (PC).
+**To test it, turn your phone's Wi-Fi off** and use mobile data. Connecting from inside your own home network doesn't prove it works from outside.
+
+Use `sudo` in front of the everyday commands on a Pi, e.g. `sudo bash harbor-vpn.sh add tablet`.
 
 ## Everyday commands (on the server)
 
