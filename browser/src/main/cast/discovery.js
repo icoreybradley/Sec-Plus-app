@@ -19,6 +19,7 @@ const net = require('node:net');
 const os = require('node:os');
 const makeMdns = require('multicast-dns');
 const { parseDescription, fetchText, AVT } = require('./dlna');
+const { deviceName } = require('./roku');
 
 function isPrivateIp(ip) {
   if (net.isIPv4(ip)) {
@@ -121,14 +122,18 @@ function discoverChromecasts(timeoutMs = 3000, addresses = localAddresses()) {
   });
 }
 
-/** Find DLNA renderers. Resolves with [{ id, type, name, host, controlUrl }]. */
-function discoverDlna(timeoutMs = 3000, addresses = localAddresses()) {
+/**
+ * Send an SSDP search for `st` out of every adapter and collect the answers.
+ * Resolves with a Map of LOCATION url -> IP of the device that answered.
+ * Only private-LAN devices whose LOCATION points back at themselves count.
+ */
+function ssdpSearch(st, timeoutMs, addresses, accept = () => true) {
   return new Promise((resolve) => {
-    const locations = new Map(); // location -> responder ip
+    const locations = new Map();
     const onMessage = (buf, rinfo) => {
       const text = buf.toString('utf8', 0, Math.min(buf.length, 4096));
       const loc = /^location:\s*(\S+)/im.exec(text);
-      if (!loc || !isPrivateIp(rinfo.address)) return;
+      if (!loc || !isPrivateIp(rinfo.address) || !accept(text)) return;
       try {
         const url = new URL(loc[1]);
         if (url.protocol === 'http:' && url.hostname === rinfo.address) locations.set(url.href, rinfo.address);
@@ -137,8 +142,7 @@ function discoverDlna(timeoutMs = 3000, addresses = localAddresses()) {
       }
     };
     const search = Buffer.from(
-      'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n' +
-        `MX: 2\r\nST: ${AVT}\r\n\r\n`,
+      'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n' + `MX: 2\r\nST: ${st}\r\n\r\n`,
     );
 
     // One socket per adapter, each sending its search out of that adapter.
@@ -167,7 +171,7 @@ function discoverDlna(timeoutMs = 3000, addresses = localAddresses()) {
       sockets.push(socket);
     }
 
-    setTimeout(async () => {
+    setTimeout(() => {
       for (const socket of sockets) {
         try {
           socket.close();
@@ -175,26 +179,52 @@ function discoverDlna(timeoutMs = 3000, addresses = localAddresses()) {
           /* already closed */
         }
       }
-      const devices = await Promise.all(
-        [...locations].map(async ([location, host]) => {
-          try {
-            const res = await fetchText(location, { timeoutMs: 3000 });
-            const info = res.ok && parseDescription(res.text, location);
-            if (!info) return null;
-            return { id: `dlna:${location}`, type: 'dlna', name: cleanName(info.name, 'Smart TV'), host, controlUrl: info.controlUrl };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      resolve(devices.filter(Boolean));
+      resolve(locations);
     }, timeoutMs);
   });
 }
 
-async function discoverAll(timeoutMs = 3000) {
-  const [cc, dlna] = await Promise.all([discoverChromecasts(timeoutMs), discoverDlna(timeoutMs)]);
-  return [...cc, ...dlna];
+/** Find DLNA renderers. Resolves with [{ id, type, name, host, controlUrl }]. */
+async function discoverDlna(timeoutMs = 3000, addresses = localAddresses()) {
+  const locations = await ssdpSearch(AVT, timeoutMs, addresses);
+  const devices = await Promise.all(
+    [...locations].map(async ([location, host]) => {
+      try {
+        const res = await fetchText(location, { timeoutMs: 3000 });
+        const info = res.ok && parseDescription(res.text, location);
+        if (!info) return null;
+        return { id: `dlna:${location}`, type: 'dlna', name: cleanName(info.name, 'Smart TV'), host, controlUrl: info.controlUrl };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return devices.filter(Boolean);
 }
 
-module.exports = { discoverAll, discoverChromecasts, discoverDlna, isPrivateIp, cleanName, localAddresses };
+/** Find Rokus. Resolves with [{ id, type, name, host, baseUrl }]. */
+async function discoverRoku(timeoutMs = 3000, addresses = localAddresses()) {
+  const isRoku = (text) => /^(st|usn):.*roku:ecp/im.test(text);
+  const locations = await ssdpSearch('roku:ecp', timeoutMs, addresses, isRoku);
+  const devices = await Promise.all(
+    [...locations].map(async ([location, host]) => {
+      const baseUrl = new URL('/', location).href; // http://ip:8060/
+      let name = 'Roku';
+      try {
+        const res = await fetchText(baseUrl + 'query/device-info', { timeoutMs: 3000 });
+        if (res.ok) name = deviceName(res.text);
+      } catch {
+        /* keep the default name */
+      }
+      return { id: `roku:${baseUrl}`, type: 'roku', name: cleanName(name, 'Roku'), host, baseUrl };
+    }),
+  );
+  return devices;
+}
+
+async function discoverAll(timeoutMs = 3000) {
+  const [cc, dlna, roku] = await Promise.all([discoverChromecasts(timeoutMs), discoverDlna(timeoutMs), discoverRoku(timeoutMs)]);
+  return [...cc, ...roku, ...dlna];
+}
+
+module.exports = { discoverAll, discoverChromecasts, discoverDlna, discoverRoku, ssdpSearch, isPrivateIp, cleanName, localAddresses };

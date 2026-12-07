@@ -277,6 +277,7 @@ function renderCast() {
     devBox.replaceChildren(
       h('div', { class: 'empty' },
         'No TVs found. Check: the TV is on and on the same Wi-Fi (not a guest network); ' +
+        'on a Roku, Settings > System > Advanced system settings > Control by mobile apps is Enabled; ' +
         'your VPN allows local network access (or pause it to test); ' +
         'and Harbor is allowed through your firewall on private networks.'),
     );
@@ -287,7 +288,7 @@ function renderCast() {
           'button',
           { class: `option${d.id === castUi.deviceId ? ' selected' : ''}` },
           svg(d.type === 'chromecast' ? ICON.cast : ICON.tv),
-          h('span', {}, h('b', {}, d.name), h('small', {}, d.type === 'chromecast' ? 'Chromecast' : 'Smart TV (DLNA)')),
+          h('span', {}, h('b', {}, d.name), h('small', {}, { chromecast: 'Chromecast', roku: 'Roku' }[d.type] || 'Smart TV (DLNA)')),
         );
         btn.addEventListener('click', () => {
           castUi.deviceId = d.id;

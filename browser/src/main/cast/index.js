@@ -14,6 +14,7 @@ const { EventEmitter } = require('node:events');
 const { discoverAll } = require('./discovery');
 const { ChromecastClient } = require('./chromecast');
 const { DlnaClient } = require('./dlna');
+const { RokuClient } = require('./roku');
 
 const TYPES = [
   [/\.mp4($|\?)/i, 'video/mp4'],
@@ -138,6 +139,8 @@ class CastManager extends EventEmitter {
         }
       });
       client.on('error', () => {});
+    } else if (device.type === 'roku') {
+      client = new RokuClient(device.baseUrl);
     } else {
       client = new DlnaClient(device.controlUrl);
     }

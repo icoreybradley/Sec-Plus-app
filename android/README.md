@@ -7,7 +7,7 @@ The Android version of Harbor: a privacy browser with ad blocking, casting, and 
 | **Browser** | Hardened Android WebView: third-party cookies blocked, no file access, insecure mixed content blocked, Safe Browsing on, location/camera/mic denied |
 | **Ad & tracker blocking** | About 80,000-domain blocklist ([StevenBlack/hosts](https://github.com/StevenBlack/hosts)) checked on every request, per-site allow switch, in-app updates |
 | **VPN** | Official [WireGuard](https://www.wireguard.com/) library: whole-phone tunnel, Always-on + kill switch support, keys encrypted by the phone's hardware keystore |
-| **Casting** | Chromecast / Google TV through Google's official Cast SDK |
+| **Casting** | Chromecast / Google TV (Google's official Cast SDK) and **Roku** (Roku's ECP: Play on Roku + remote keys) |
 
 Requires Android 8.0 or newer.
 
@@ -19,6 +19,14 @@ Requires Android 8.0 or newer.
 4. Optional, but good security practice: compare the APK's SHA-256 fingerprint with the `.sha256` file next to it (any "hash checker" app works).
 
 > **Test builds:** until a permanent signing key is set up (see below), each build is signed with a one-time key. To install a newer build, **uninstall the old Harbor first**. Android refuses updates signed by a different key, which is a security feature that stops impostor updates.
+
+## Casting
+
+Tap the **Cast** button in the bottom bar. Rokus on your Wi-Fi are listed automatically: tap one to send the video on the current page.
+
+**Roku:** on the Roku, turn on **Settings → System → Advanced system settings → Control by mobile apps** (set it to *Enabled*). Roku's control system has no password, so newer Rokus switch it off until you allow it. Harbor sends the video's link to Roku's built-in "Play on Roku" player. Play/Pause and Stop work like the Roku remote's buttons.
+
+If Harbor's VPN is on and no TVs show up, pause the VPN and search again.
 
 ## Set up the VPN
 
@@ -104,10 +112,12 @@ app/src/main/java/io/github/harborbrowser/
   vpn/VpnActivity.kt       VPN screen
   cast/MediaFinder.kt      finds castable video on a page (unit-tested)
   cast/CastController.kt   Cast SDK session + playback
+  cast/RokuProtocol.kt     Roku discovery parsing + play request (unit-tested)
+  cast/RokuClient.kt       Roku network calls (SSDP search, ECP HTTP)
 ```
 
 ## Not in this version yet
-- DLNA smart-TV casting (desktop has it): Android uses Google Cast only for now
+- DLNA smart-TV casting (desktop has it): Android supports Chromecast and Roku for now
 - QR-code import of WireGuard configs
 - Blocking ads in *other* apps (possible later via DNS filtering inside the VPN)
 - Play Store release (needs a $25 Google developer account; VPN apps get extra review)

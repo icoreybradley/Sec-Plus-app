@@ -6,7 +6,7 @@ A desktop web browser built on Electron (Chromium) with three built-in features:
 |---|---|
 | **Ad & tracker blocking** | EasyList + EasyPrivacy filtering. Ads are cancelled before they leave your computer, with a per-site "allow" switch. |
 | **VPN switch** | Sends all browser traffic through your VPN provider's SOCKS5/HTTP(S) server, with a kill switch and WebRTC leak protection. |
-| **Casting** | Sends the video on the page to a Chromecast / Google TV or a DLNA smart TV (Samsung, LG, Sony…) on your Wi-Fi. |
+| **Casting** | Sends the video on the page to a Chromecast / Google TV, a Roku, or a DLNA smart TV (Samsung, LG, Sony…) on your Wi-Fi. |
 
 ![Ad blocker panel](docs/shield-panel.png)
 
@@ -70,6 +70,8 @@ What can be cast: videos with a real web address (MP4, WebM, HLS `.m3u8`, MP3…
 - It won't go through Harbor's VPN (Harbor warns you about this).
 - Sites like **YouTube and Netflix** use browser-only `blob:` streams and private TV apps, so they can't be cast this way. Use their TV apps.
 
+**Roku:** on the Roku, turn on **Settings → System → Advanced system settings → Control by mobile apps** (set it to *Enabled*). Roku's control system has no password, so newer Rokus switch it off until you allow it. Harbor sends the video's link to Roku's built-in "Play on Roku" player. Play/Pause and Stop work like the Roku remote's buttons.
+
 **Firewall note:** discovery uses mDNS (UDP 5353) and SSDP (UDP 1900). If no TVs show up, allow Harbor/Electron through your firewall and make sure the computer and TV are on the same Wi-Fi (not a "guest" network).
 
 ![Casting](docs/casting.png)
@@ -90,6 +92,7 @@ src/
       castmessage.js     hand-written protobuf codec for Chromecast messages
       chromecast.js      CastV2 protocol client (TLS, LAUNCH, LOAD, PLAY…)
       dlna.js            DLNA/UPnP client (SOAP over HTTP, XML escaping)
+      roku.js            Roku client (ECP over HTTP: Play on Roku + remote keys)
       discovery.js       mDNS (Chromecast) + SSDP (DLNA) discovery
       index.js           CastManager: finds videos on the page, runs sessions
   preload/ui-preload.js  the only bridge between the toolbar UI and main
