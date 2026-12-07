@@ -1,0 +1,107 @@
+# Builds the Harbor Android app (APK) on GitHub's machines.
+# Download the result from the run's "Artifacts" section on GitHub.
+name: Build Harbor for Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/build-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      # Supply-chain check: make sure gradle-wrapper.jar is the genuine one.
+      - uses: gradle/actions/wrapper-validation@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Bundle the full ad-block list
+        run: |
+          set -e
+          url=https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+          if curl -fsSL --max-time 60 "$url" -o app/src/main/assets/blocklist.txt; then
+            n=$(grep -c '^0\.0\.0\.0 ' app/src/main/assets/blocklist.txt || true)
+            echo "Blocklist domains: $n"
+            if [ "$n" -lt 10000 ]; then echo "List looks wrong; using the basic list"; rm app/src/main/assets/blocklist.txt; fi
+          else
+            echo "Download failed; the app will use its basic list"
+            rm -f app/src/main/assets/blocklist.txt
+          fi
+
+      - name: Set up signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.HARBOR_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.HARBOR_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.HARBOR_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.HARBOR_KEY_PASSWORD }}
+        run: |
+          set -e
+          ks="$RUNNER_TEMP/harbor.keystore"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using the permanent signing key from repository secrets."
+            echo "$KEYSTORE_B64" | base64 -d > "$ks"
+            echo "HARBOR_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "HARBOR_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "HARBOR_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "HARBOR_SIGNING=permanent" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secrets set. Using a one-time test key: uninstall the old Harbor before installing a new build."
+            pw=$(openssl rand -hex 24)
+            echo "::add-mask::$pw"
+            keytool -genkeypair -v -keystore "$ks" -storetype PKCS12 -alias harbor -keyalg RSA -keysize 4096 -validity 3650 \
+              -storepass "$pw" -keypass "$pw" -dname "CN=Harbor test build" >/dev/null 2>&1
+            echo "HARBOR_KEYSTORE_PASSWORD=$pw" >> "$GITHUB_ENV"
+            echo "HARBOR_KEY_ALIAS=harbor" >> "$GITHUB_ENV"
+            echo "HARBOR_KEY_PASSWORD=$pw" >> "$GITHUB_ENV"
+            echo "HARBOR_SIGNING=test" >> "$GITHUB_ENV"
+          fi
+          echo "HARBOR_KEYSTORE=$ks" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Name and fingerprint the APK
+        run: |
+          set -e
+          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          out="Harbor-$version-$HARBOR_SIGNING-signed.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$out"
+          sha256sum "$out" | tee "$out.sha256"
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$out" | head -3
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harbor-Android
+          path: |
+            android/Harbor-*.apk
+            android/Harbor-*.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-report
+          path: android/app/build/reports/
+          if-no-files-found: ignore

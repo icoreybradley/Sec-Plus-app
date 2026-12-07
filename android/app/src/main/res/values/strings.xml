@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Harbor</string>
+    <string name="address_hint">Search or enter address</string>
+    <string name="save">Save</string>
+    <string name="copy">Copy</string>
+    <string name="delete">Delete</string>
+    <string name="edit_again">Edit</string>
+
+    <string name="vpn_title">VPN</string>
+    <string name="vpn_not_set_up">VPN not set up</string>
+    <string name="vpn_not_set_up_sub">Import your WireGuard config below</string>
+    <string name="vpn_on">VPN is on</string>
+    <string name="vpn_on_sub">Every app on this phone goes through the VPN</string>
+    <string name="vpn_off">VPN is off</string>
+    <string name="vpn_off_sub">Apps and sites can see your real IP address</string>
+    <string name="vpn_connecting">Connecting…</string>
+    <string name="vpn_error">Couldn\'t connect</string>
+    <string name="vpn_no_config">No VPN config yet. Your VPN provider gives you a WireGuard file (.conf), usually under \"WireGuard configuration\" or \"Manual setup\".</string>
+    <string name="vpn_traffic">Received %1$s · Sent %2$s</string>
+    <string name="vpn_server">Server</string>
+    <string name="vpn_import">Import .conf file</string>
+    <string name="vpn_paste">Paste or write config</string>
+    <string name="vpn_edit">View / edit config</string>
+    <string name="vpn_show_pubkey">Show my public key</string>
+    <string name="vpn_forget">Delete VPN config</string>
+    <string name="vpn_editor_title">WireGuard config</string>
+    <string name="vpn_editor_help">Paste the config from your VPN provider. The PrivateKey is secret: it is encrypted on this phone and never backed up.</string>
+    <string name="vpn_not_saved">Not saved</string>
+    <string name="vpn_pubkey_title">Your public key</string>
+    <string name="vpn_pubkey_help">Only needed if you run your own WireGuard server: add this as a [Peer] there. It is safe to share; your private key stays on this phone.\n\n%1$s</string>
+    <string name="vpn_forget_title">Delete VPN config?</string>
+    <string name="vpn_forget_help">This disconnects and erases your WireGuard keys from this phone.</string>
+    <string name="vpn_killswitch_title">Kill switch</string>
+    <string name="vpn_killswitch_help">Turn on Android\'s kill switch so nothing ever leaks if the VPN drops, even if Harbor is closed:\n\n1. Tap the button below\n2. Tap the ⚙ next to Harbor\n3. Turn on \"Always-on VPN\" and \"Block connections without VPN\"</string>
+    <string name="vpn_killswitch_button">Open Android VPN settings</string>
+    <string name="vpn_security_note">Your keys are encrypted with this phone\'s hardware keystore, excluded from cloud backups, and this screen can\'t be screenshotted.</string>
+
+    <string name="shield_title">Ad &amp; tracker blocker</string>
+    <string name="cast_title">Cast to TV</string>
+</resources>

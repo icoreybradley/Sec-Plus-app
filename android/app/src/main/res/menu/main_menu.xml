@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/m_new_tab" android:title="New tab" />
+    <item android:id="@+id/m_reload" android:title="Reload" />
+    <item android:id="@+id/m_cast" android:title="Cast this video…" />
+    <item android:id="@+id/m_vpn" android:title="VPN settings" />
+    <item android:id="@+id/m_shield" android:title="Ad blocker" />
+    <item android:id="@+id/m_about" android:title="About Harbor" />
+</menu>

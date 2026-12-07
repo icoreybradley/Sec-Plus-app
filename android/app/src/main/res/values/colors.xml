@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0E1117</color>
+    <color name="bg2">#161A22</color>
+    <color name="bg3">#1F2430</color>
+    <color name="line">#2A3040</color>
+    <color name="text">#E6E9EF</color>
+    <color name="muted">#9AA3B5</color>
+    <color name="accent">#4FD1C5</color>
+    <color name="accent_ink">#062723</color>
+    <color name="good">#46D39A</color>
+    <color name="warn">#F2B84B</color>
+    <color name="bad">#FF6B6B</color>
+    <color name="icon_bg">#16202B</color>
+</resources>

@@ -1,0 +1,10 @@
+.gradle/
+build/
+*/build/
+local.properties
+.idea/
+*.iml
+*.keystore
+*.jks
+.kotlin/
+app/src/main/assets/blocklist.txt

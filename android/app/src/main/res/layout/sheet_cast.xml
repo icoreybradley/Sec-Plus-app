@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/cast_title"
+        android:textColor="@color/text"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/cast_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card"
+        android:lineSpacingExtra="3dp"
+        android:padding="14dp"
+        android:textColor="@color/text"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/cast_media"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:textColor="@color/muted"
+        android:textSize="13sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/cast_send"
+        style="@style/Harbor.Button.Primary"
+        android:layout_marginTop="12dp"
+        android:text="Send this page's video" />
+
+    <LinearLayout
+        android:id="@+id/cast_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/cast_toggle"
+            style="@style/Harbor.Button.Outlined"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:text="Pause" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/cast_stop"
+            style="@style/Harbor.Button.Outlined"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:text="Stop casting"
+            android:textColor="@color/bad" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/cast_vpn_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_warn"
+        android:padding="12dp"
+        android:text="The TV downloads the video itself, so that traffic doesn't go through this phone's VPN."
+        android:textColor="#F5CF86"
+        android:textSize="13sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Works with Chromecast and Google TV on the same Wi-Fi. Sites like YouTube and Netflix need their own apps to cast."
+        android:textColor="@color/muted"
+        android:textSize="12sp" />
+</LinearLayout>
