@@ -15,6 +15,7 @@ Welcome to the **Security+ Practice Test Application**. This tool provides a set
 
 - [`browser/`](browser/): desktop app (Windows / Linux, Electron). See [`browser/README.md`](browser/README.md).
 - [`android/`](android/): Android app with a whole-phone WireGuard VPN. See [`android/README.md`](android/README.md).
+- [`vpn-server/`](vpn-server/): one-command setup for your own hardened WireGuard VPN server (~$5/month). See [`vpn-server/README.md`](vpn-server/README.md).
 
 Installers are built automatically. Open the **Actions** tab and download the latest *Build Harbor for Windows* / *Build Harbor for Android* artifact.
 

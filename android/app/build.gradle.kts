@@ -71,6 +71,10 @@ dependencies {
 
     // Google Cast (Chromecast / Google TV).
     implementation("com.google.android.gms:play-services-cast-framework:22.0.0")
+
+    // Google code scanner: scans QR codes in Google's own screen, so Harbor
+    // itself never needs camera permission.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
 
     testImplementation("junit:junit:4.13.2")

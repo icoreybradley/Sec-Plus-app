@@ -19,6 +19,7 @@
     <string name="vpn_no_config">No VPN config yet. Your VPN provider gives you a WireGuard file (.conf), usually under \"WireGuard configuration\" or \"Manual setup\".</string>
     <string name="vpn_traffic">Received %1$s · Sent %2$s</string>
     <string name="vpn_server">Server</string>
+    <string name="vpn_scan">Scan QR code</string>
     <string name="vpn_import">Import .conf file</string>
     <string name="vpn_paste">Paste or write config</string>
     <string name="vpn_edit">View / edit config</string>

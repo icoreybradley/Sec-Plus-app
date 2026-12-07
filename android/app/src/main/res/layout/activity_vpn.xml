@@ -99,9 +99,14 @@
                 android:textSize="14sp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/vpn_import"
+                android:id="@+id/vpn_scan"
                 style="@style/Harbor.Button.Primary"
                 android:layout_marginTop="16dp"
+                android:text="@string/vpn_scan" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/vpn_import"
+                style="@style/Harbor.Button.Outlined"
                 android:text="@string/vpn_import" />
 
             <com.google.android.material.button.MaterialButton

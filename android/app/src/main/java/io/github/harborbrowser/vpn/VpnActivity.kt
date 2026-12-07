@@ -24,6 +24,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.github.harborbrowser.R
 import io.github.harborbrowser.harbor
 import kotlinx.coroutines.delay
@@ -78,6 +81,7 @@ class VpnActivity : AppCompatActivity() {
             if (on) requestAndConnect() else disconnect()
         }
         findViewById<View>(R.id.vpn_import).setOnClickListener { importFile.launch(arrayOf("*/*")) }
+        findViewById<View>(R.id.vpn_scan).setOnClickListener { scanQr() }
         findViewById<View>(R.id.vpn_edit).setOnClickListener { openEditor(vpn.savedConfig() ?: WgConfigCheck.template(VpnManager.newPrivateKey())) }
         findViewById<View>(R.id.vpn_pubkey).setOnClickListener { showPublicKey() }
         findViewById<View>(R.id.vpn_killswitch).setOnClickListener {
@@ -202,6 +206,27 @@ class VpnActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.save) { _, _ -> saveConfig(input.text.toString()) }
             .show()
+    }
+
+    /**
+     * Scan the QR code the server prints. The config goes straight from the
+     * server's screen into encrypted storage: no file is ever created that
+     * could linger in Downloads or get synced to a cloud drive.
+     */
+    private fun scanQr() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { code ->
+                val text = code.rawValue.orEmpty()
+                if (text.length > 64 * 1024 || !text.contains("[Interface]")) {
+                    toast("That QR code isn't a WireGuard config")
+                } else {
+                    openEditor(text) // review, then Save
+                }
+            }
+            .addOnFailureListener { e -> toast("Scanner unavailable: ${e.message}") }
     }
 
     private fun saveConfig(text: String) {
