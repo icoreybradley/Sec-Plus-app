@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picking your VPN server on Vultr: visual guide</title>
+<style>
+  :root { --bg:#0e1117; --bg2:#161a22; --bg3:#1f2430; --line:#2a3040; --text:#e6e9ef; --muted:#9aa3b5;
+          --accent:#4fd1c5; --good:#46d39a; --warn:#f2b84b; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:32px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  h2 { font-size:18px; margin:40px 0 12px; display:flex; align-items:center; gap:10px; }
+  .num { display:inline-grid; place-items:center; width:28px; height:28px; border-radius:50%; background:var(--accent); color:#062723; font-size:14px; font-weight:800; flex:none; }
+  p { margin:6px 0; }
+  .muted { color:var(--muted); }
+  .note { font-size:13px; color:var(--muted); background:var(--bg2); border:1px dashed var(--line); border-radius:10px; padding:10px 14px; margin:14px 0 0; }
+
+  /* cost chart */
+  .chart { background:var(--bg2); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .bar-row { display:grid; grid-template-columns:230px 1fr 90px; gap:12px; align-items:center; margin:12px 0; }
+  .bar-label b { display:block; } .bar-label small { color:var(--muted); }
+  .track { height:26px; background:var(--bg3); border-radius:6px; overflow:hidden; }
+  .bar { height:100%; border-radius:6px; }
+  .price { font-weight:800; font-size:18px; text-align:right; font-variant-numeric:tabular-nums; }
+  .math { margin-top:14px; font-size:14px; color:var(--muted); }
+  .math code { color:var(--text); background:var(--bg3); padding:2px 6px; border-radius:5px; }
+
+  /* option cards */
+  .options { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px,1fr)); gap:12px; }
+  .opt { position:relative; border:2px solid var(--line); border-radius:12px; padding:14px 14px 12px; background:var(--bg2); }
+  .opt b { display:block; font-size:15px; }
+  .opt small { color:var(--muted); display:block; margin-top:2px; }
+  .opt .tag { position:absolute; top:-11px; right:10px; font-size:11px; font-weight:800; letter-spacing:.04em; padding:2px 8px; border-radius:20px; }
+  .pick { border-color:var(--good); background:rgba(70,211,154,.08); box-shadow:0 0 0 4px rgba(70,211,154,.12); }
+  .pick .tag { background:var(--good); color:#06261a; }
+  .avoid { opacity:.55; }
+  .avoid .tag { background:var(--bad); color:#2a0707; }
+  .avoid b { text-decoration:line-through; text-decoration-color:var(--bad); }
+  .ok { border-color:var(--warn); }
+  .ok .tag { background:var(--warn); color:#2b1d03; }
+  .specs { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .specs span { font-size:12px; background:var(--bg3); border-radius:6px; padding:2px 7px; }
+  .big { font-size:22px; font-weight:800; margin-top:6px; }
+
+  /* toggles */
+  .toggles { background:var(--bg2); border:1px solid var(--line); border-radius:14px; }
+  .t-row { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:13px 16px; border-top:1px solid var(--line); }
+  .t-row:first-child { border-top:0; }
+  .t-row small { display:block; color:var(--muted); }
+  .sw { width:44px; height:24px; border-radius:12px; background:var(--bg3); border:1px solid var(--line); position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:var(--muted); }
+  .sw.on { background:var(--good); border-color:var(--good); }
+  .sw.on::after { left:23px; background:#06261a; }
+  .state { font-size:12px; font-weight:800; width:34px; text-align:right; }
+
+  .summary { display:flex; justify-content:space-between; align-items:center; background:var(--bg2); border:2px solid var(--accent); border-radius:14px; padding:16px 20px; }
+  .summary .big { color:var(--accent); margin:0; }
+  .key { font-family:ui-monospace,Consolas,monospace; font-size:13px; background:var(--bg3); border:1px solid var(--line); border-radius:8px; padding:10px 12px; word-break:break-all; }
+  ul.check { list-style:none; padding:0; margin:0; }
+  ul.check li { padding:8px 0 8px 30px; position:relative; border-top:1px solid var(--line); }
+  ul.check li:first-child { border-top:0; }
+  ul.check li::before { content:"✓"; position:absolute; left:4px; color:var(--good); font-weight:800; }
+  footer { margin-top:40px; font-size:12px; color:var(--muted); }
+  @media (max-width:600px) { .bar-row { grid-template-columns:1fr 70px; } .bar-row .track { grid-column:1 / -1; grid-row:2; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Picking your VPN server on Vultr</h1>
+  <p class="muted">An illustration of the choices on Vultr's <b>Deploy</b> page, not Vultr's actual screen. Their layout may look different; look for these labels.</p>
+
+  <h2>Why not VX1? Hourly prices add up</h2>
+  <div class="chart">
+    <div class="bar-row">
+      <div class="bar-label"><b>VX1 General Purpose</b><small>2 vCPU · 8 GB · NVMe · $0.076/hr</small></div>
+      <div class="track"><div class="bar" style="width:100%;background:var(--bad)"></div></div>
+      <div class="price" style="color:var(--bad)">$55.48</div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-label"><b>VX1 General Purpose</b><small>2 vCPU · 8 GB · block storage · $0.060/hr</small></div>
+      <div class="track"><div class="bar" style="width:79%;background:var(--bad)"></div></div>
+      <div class="price" style="color:var(--bad)">$43.80</div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-label"><b>Shared CPU: Regular, 1 GB</b><small>1 vCPU · 1 GB · 25 GB SSD · ✓ recommended</small></div>
+      <div class="track"><div class="bar" style="width:9%;background:var(--good)"></div></div>
+      <div class="price" style="color:var(--good)">$5.00</div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-label"><b>Shared CPU: Regular, 0.5 GB</b><small>1 vCPU · 0.5 GB · works, but tight</small></div>
+      <div class="track"><div class="bar" style="width:6.3%;background:var(--warn)"></div></div>
+      <div class="price" style="color:var(--warn)">$3.50</div>
+    </div>
+    <p class="math">The math: VX1 bills every hour of the month with no cap, so <code>$0.060 × 730 hours = $43.80</code>.
+      Shared CPU plans have a fixed monthly maximum. A VPN for a few devices uses almost no CPU, so the smallest plan is plenty.</p>
+  </div>
+
+  <h2><span class="num">1</span> Choose Type</h2>
+  <div class="options">
+    <div class="opt pick"><span class="tag">PICK THIS</span><b>Shared CPU</b><small>sometimes called "Cloud Compute"</small></div>
+    <div class="opt avoid"><span class="tag">NOT THIS</span><b>VX1™</b><small>dedicated CPU, from ~$44/month</small></div>
+    <div class="opt avoid"><span class="tag">NOT THIS</span><b>Optimized / Dedicated</b><small>business workloads</small></div>
+  </div>
+
+  <h2><span class="num">2</span> Choose performance level</h2>
+  <div class="options">
+    <div class="opt pick"><span class="tag">PICK THIS</span><b>Regular Performance</b><small>older Intel CPUs, regular SSD: fine for a VPN</small></div>
+    <div class="opt ok"><span class="tag">ALSO OK</span><b>High Performance</b><small>a little faster, costs about a dollar more</small></div>
+  </div>
+
+  <h2><span class="num">3</span> Location and operating system</h2>
+  <div class="options">
+    <div class="opt pick"><span class="tag">PICK</span><b>The city closest to you</b><small>shorter distance = faster browsing</small></div>
+    <div class="opt pick"><span class="tag">PICK</span><b>Ubuntu 24.04 LTS x64</b><small>what the setup script is built for</small></div>
+  </div>
+
+  <h2><span class="num">4</span> Choose plan (size)</h2>
+  <div class="options">
+    <div class="opt pick"><span class="tag">PICK THIS</span><b>25 GB SSD</b>
+      <div class="specs"><span>1 vCPU</span><span>1 GB RAM</span><span>1 TB bandwidth</span><span>IPv4 ✓</span></div>
+      <div class="big">$5<span class="muted" style="font-size:14px;font-weight:400">/month</span></div></div>
+    <div class="opt ok"><span class="tag">WORKS, TIGHT</span><b>10 GB SSD</b>
+      <div class="specs"><span>1 vCPU</span><span>0.5 GB RAM</span><span>IPv4 ✓</span></div>
+      <div class="big">$3.50<span class="muted" style="font-size:14px;font-weight:400">/month</span></div></div>
+    <div class="opt avoid"><span class="tag">AVOID</span><b>IPv6 only</b>
+      <div class="specs"><span>0.5 GB RAM</span><span>no IPv4 ✗</span></div>
+      <div class="big">$2.50<span class="muted" style="font-size:14px;font-weight:400">/month</span></div>
+      <small>Many Wi-Fi networks and phone carriers can't reach IPv6-only servers</small></div>
+  </div>
+  <p class="note">1 TB/month of bandwidth is roughly 300+ hours of HD video through the VPN. Plenty for one person.</p>
+
+  <h2><span class="num">5</span> Additional features (add-ons)</h2>
+  <div class="toggles">
+    <div class="t-row"><div><b>Auto Backups</b><small>Costs extra. Not needed: the script can rebuild this server in minutes.</small></div><div style="display:flex;gap:8px;align-items:center"><span class="state muted">OFF</span><span class="sw"></span></div></div>
+    <div class="t-row"><div><b>Enable IPv6</b><small>Free. The script routes IPv6 through the VPN too, so nothing leaks around it.</small></div><div style="display:flex;gap:8px;align-items:center"><span class="state" style="color:var(--good)">ON</span><span class="sw on"></span></div></div>
+    <div class="t-row"><div><b>DDoS Protection</b><small>Paid extra. Not needed for a personal VPN.</small></div><div style="display:flex;gap:8px;align-items:center"><span class="state muted">OFF</span><span class="sw"></span></div></div>
+  </div>
+
+  <h2><span class="num">6</span> SSH key and name</h2>
+  <p>Under <b>SSH Keys</b>, click <b>Add New</b> and paste the public key you made in PowerShell (<code>Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub</code>). It looks like:</p>
+  <div class="key">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnlyNotARealKey… you@YOUR-PC</div>
+  <p class="muted" style="margin-top:8px">Only paste the line from the file ending in <b>.pub</b>. Make sure the key is <b>checked/selected</b> before deploying. Set the <b>Server Hostname &amp; Label</b> to something like <code>harbor-vpn</code>.</p>
+
+  <h2><span class="num">7</span> Check the total, then Deploy</h2>
+  <div class="summary">
+    <div><b>Summary at the bottom of the page</b><small class="muted" style="display:block">If it says much more than this, a plan or add-on is wrong. Go back and check.</small></div>
+    <p class="big">≈ $5.00/month</p>
+  </div>
+
+  <h2>Before you deploy: protect the account</h2>
+  <div class="toggles" style="padding:6px 16px">
+    <ul class="check">
+      <li><b>Turn on two-factor authentication (2FA)</b> in Account settings. Whoever gets into this account controls your VPN server.</li>
+      <li><b>Set a billing alert</b> (Billing → Notifications), e.g. at $10, so a mistake shows up in days, not at month's end.</li>
+      <li>After deploying, copy the server's <b>IPv4 address</b> from its page, then continue with step 4 of the guide: <code>ssh root@&lt;address&gt;</code></li>
+    </ul>
+  </div>
+
+  <footer>Prices from Vultr's pricing page and third-party listings as of December 2026; check the Deploy page for current prices.
+    Vultr and VX1 are trademarks of their owner. This guide is not affiliated with Vultr.</footer>
+</main>
+</body>
+</html>
