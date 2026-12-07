@@ -42,6 +42,8 @@ import io.github.harborbrowser.browser.TabHost
 import io.github.harborbrowser.browser.TabManager
 import io.github.harborbrowser.browser.UrlInput
 import io.github.harborbrowser.cast.CastController
+import io.github.harborbrowser.cast.RokuClient
+import io.github.harborbrowser.cast.RokuProtocol
 import io.github.harborbrowser.vpn.VpnActivity
 import io.github.harborbrowser.vpn.VpnManager
 import kotlinx.coroutines.launch
@@ -52,6 +54,11 @@ class MainActivity : AppCompatActivity(), TabHost {
 
     private lateinit var tabs: TabManager
     private lateinit var cast: CastController
+    private val roku by lazy { RokuClient(this) }
+    private var rokuDevices: List<RokuProtocol.Device> = emptyList()
+    private var rokuActive: RokuProtocol.Device? = null
+    private var rokuSearching = false
+    private var rokuSearched = false
     private lateinit var address: EditText
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -152,13 +159,7 @@ class MainActivity : AppCompatActivity(), TabHost {
         findViewById<View>(R.id.btn_vpn).setOnClickListener { startActivity(Intent(this, VpnActivity::class.java)) }
         findViewById<View>(R.id.btn_more).setOnClickListener { showMenu(it) }
 
-        val castButton = findViewById<MediaRouteButton>(R.id.btn_cast)
-        if (cast.castContext != null) {
-            CastButtonFactory.setUpMediaRouteButton(applicationContext, castButton)
-            castButton.setOnLongClickListener { showCastSheet(); true }
-        } else {
-            castButton.visibility = View.GONE // no Google Play services on this phone
-        }
+        findViewById<View>(R.id.btn_cast).setOnClickListener { showCastSheet() }
     }
 
     private fun refreshToolbar() {
@@ -318,22 +319,35 @@ class MainActivity : AppCompatActivity(), TabHost {
     }
 
     private fun showCastSheet() {
-        if (cast.castContext == null) {
-            toast("Casting needs Google Play services")
-            return
-        }
-        maybeAskNotifications()
         showSheet(R.layout.sheet_cast) { v ->
+            // Chromecast needs Google Play services; Roku doesn't.
+            val hasCast = cast.castContext != null
+            v.findViewById<View>(R.id.cc_section).visibility = if (hasCast) View.VISIBLE else View.GONE
+            if (hasCast) {
+                maybeAskNotifications()
+                val route = v.findViewById<MediaRouteButton>(R.id.cc_route_button)
+                CastButtonFactory.setUpMediaRouteButton(applicationContext, route)
+                route.setAlwaysVisible(true)
+            }
             v.findViewById<View>(R.id.cast_send).setOnClickListener { cast.castCurrentPage() }
             v.findViewById<View>(R.id.cast_toggle).setOnClickListener { cast.togglePlay() }
             v.findViewById<View>(R.id.cast_stop).setOnClickListener { cast.stop() }
+            v.findViewById<View>(R.id.roku_find).setOnClickListener { searchRoku() }
+            v.findViewById<View>(R.id.roku_toggle).setOnClickListener { rokuPress(RokuProtocol.Key.PLAY_PAUSE) }
+            v.findViewById<View>(R.id.roku_stop).setOnClickListener {
+                rokuPress(RokuProtocol.Key.HOME)
+                rokuActive = null
+                sheetRefresh?.invoke()
+            }
             cast.findMedia { sheetRefresh?.invoke() }
+            if (!rokuSearched) searchRoku()
             val refresh: () -> Unit = {
+                renderRoku(v)
                 val status = v.findViewById<TextView>(R.id.cast_status)
                 status.text = if (cast.isConnected) {
                     "Connected to ${cast.deviceName}" + if (cast.hasMedia) (if (cast.isPlaying) "\nPlaying" else "\nPaused") else ""
                 } else {
-                    "Not connected. Tap the Cast icon in the bottom bar to choose your TV."
+                    "Tap the cast icon on the right to choose a Chromecast."
                 }
                 val result = cast.lastResult
                 v.findViewById<TextView>(R.id.cast_media).text = when {
@@ -350,6 +364,80 @@ class MainActivity : AppCompatActivity(), TabHost {
             }
             refresh
         }
+    }
+
+    /* ------------------------------- Roku ------------------------------ */
+
+    private fun searchRoku() {
+        if (rokuSearching) return
+        rokuSearching = true
+        rokuSearched = true
+        sheetRefresh?.invoke()
+        lifecycleScope.launch {
+            rokuDevices = try {
+                roku.discover()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            rokuSearching = false
+            sheetRefresh?.invoke()
+        }
+    }
+
+    private fun castToRoku(device: RokuProtocol.Device) {
+        val media = cast.lastResult?.media?.firstOrNull()
+        if (media == null) {
+            toast(if ((cast.lastResult?.blobOnly ?: 0) > 0) "This site's player can't be cast. Use the site's own TV app." else "No video found on this page. Start the video, then try again.")
+            return
+        }
+        val wv = tabs.active?.webView
+        lifecycleScope.launch {
+            try {
+                roku.play(device, media, wv?.title.orEmpty())
+                rokuActive = device
+                wv?.evaluateJavascript(io.github.harborbrowser.cast.MediaFinder.PAUSE_SCRIPT, null)
+                toast("Sent to ${device.name}")
+            } catch (e: Exception) {
+                toast(e.message ?: "Couldn't reach the Roku")
+            }
+            sheetRefresh?.invoke()
+        }
+    }
+
+    private fun rokuPress(key: RokuProtocol.Key) {
+        val device = rokuActive ?: return
+        lifecycleScope.launch {
+            try {
+                roku.press(device, key)
+            } catch (e: Exception) {
+                toast(e.message ?: "Couldn't reach the Roku")
+            }
+        }
+    }
+
+    private fun renderRoku(v: View) {
+        v.findViewById<MaterialButton>(R.id.roku_find).apply {
+            isEnabled = !rokuSearching
+            text = if (rokuSearching) "Searching…" else "Search again"
+        }
+        v.findViewById<TextView>(R.id.roku_status).text = when {
+            rokuSearching && rokuDevices.isEmpty() -> "Looking for Rokus on your Wi-Fi…"
+            rokuDevices.isEmpty() -> "No Rokus found. Check the Roku is on, on the same Wi-Fi, and \"Control by mobile apps\" is enabled. If a VPN is on, pause it and search again."
+            rokuActive != null -> "Casting to ${rokuActive?.name}. Tap a Roku to send this page's video."
+            else -> "Tap a Roku to send this page's video."
+        }
+        val list = v.findViewById<LinearLayout>(R.id.roku_list)
+        list.removeAllViews()
+        for (device in rokuDevices) {
+            val row = LayoutInflater.from(this).inflate(R.layout.row_tab, list, false)
+            row.findViewById<TextView>(R.id.row_title).text = device.name
+            row.findViewById<TextView>(R.id.row_url).text = "Roku · " + device.baseUrl.removePrefix("http://").substringBefore(':')
+            row.findViewById<View>(R.id.row_close).visibility = View.GONE
+            if (device == rokuActive) row.setBackgroundResource(R.drawable.bg_card_on)
+            row.setOnClickListener { castToRoku(device) }
+            list.addView(row)
+        }
+        v.findViewById<View>(R.id.roku_controls).visibility = if (rokuActive != null) View.VISIBLE else View.GONE
     }
 
     private fun showMenu(anchor: View) {

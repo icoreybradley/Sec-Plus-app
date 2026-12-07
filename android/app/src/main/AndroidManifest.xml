@@ -5,6 +5,8 @@
     <!-- Only what Harbor needs. No location, contacts, camera, or storage access. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Lets Roku discovery receive answers on phones that filter multicast to save battery. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
