@@ -9,6 +9,10 @@ Welcome to the **Security+ Practice Test Application**. This tool provides a set
 - Save and resume progress functionality
 - Randomized question ordering
 
+## Also in this repo: Harbor browser
+
+The [`browser/`](browser/) folder holds **Harbor**, a desktop privacy browser (Electron) with built-in ad blocking, a VPN switch, and casting to Chromecast/DLNA TVs. See [`browser/README.md`](browser/README.md) to run it.
+
 ## Installation Instructions
 1. Clone or download this repository to your local machine.
 2. Open `index.html` in your browser to start using the app.

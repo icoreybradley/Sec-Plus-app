@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Strict CSP: the browser UI may only run its own script file. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; connect-src 'none'"
+    />
+    <title>Harbor</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <header id="chrome">
+      <div id="tabstrip">
+        <div id="tabs" role="tablist" aria-label="Tabs"></div>
+        <button id="newtab" class="icon-btn" title="New tab (Ctrl+T)" aria-label="New tab">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      </div>
+      <div id="toolbar">
+        <button id="back" class="icon-btn" title="Back (Alt+Left)" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <button id="forward" class="icon-btn" title="Forward (Alt+Right)" aria-label="Forward">
+          <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" /></svg>
+        </button>
+        <button id="reload" class="icon-btn" title="Reload (Ctrl+R)" aria-label="Reload">
+          <svg class="i-reload" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" /><path d="M21 3v5h-5" /></svg>
+          <svg class="i-stop" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+
+        <form id="address-form" autocomplete="off">
+          <span id="site-state" title="">
+            <svg class="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            <svg class="i-open" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg>
+            <svg class="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          </span>
+          <input id="address" type="text" spellcheck="false" placeholder="Search DuckDuckGo or enter address" aria-label="Address and search bar" />
+        </form>
+
+        <button id="btn-shield" class="tool" data-panel="shield" title="Ad &amp; tracker blocker" aria-label="Ad blocker">
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+          <span id="shield-count" class="badge"></span>
+        </button>
+        <button id="btn-vpn" class="tool pill" data-panel="vpn" title="VPN" aria-label="VPN">
+          <span class="dot"></span><span>VPN</span>
+        </button>
+        <button id="btn-cast" class="tool" data-panel="cast" title="Cast to TV" aria-label="Cast">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
+            <path d="M2 12a8 8 0 0 1 8 8M2 16a4 4 0 0 1 4 4" /><path d="M2 20h.01" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <aside id="panel" hidden>
+      <div class="panel-head">
+        <h2 id="panel-title"></h2>
+        <button id="panel-close" class="icon-btn" aria-label="Close panel">
+          <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+
+      <!-- Ad blocker -->
+      <section data-panel="shield">
+        <div class="hero">
+          <div class="hero-num" id="sh-page">0</div>
+          <div class="hero-label">ads &amp; trackers blocked on <b id="sh-site">this page</b></div>
+        </div>
+        <label class="row">
+          <span><b>Block ads &amp; trackers</b><small>Everywhere in Harbor</small></span>
+          <input type="checkbox" class="switch" id="sh-enabled" />
+        </label>
+        <label class="row" id="sh-site-row">
+          <span><b>Block on this site</b><small id="sh-site-hint">Turn off if the site breaks</small></span>
+          <input type="checkbox" class="switch" id="sh-site-on" />
+        </label>
+        <div class="stats">
+          <div><span id="sh-total">0</span><small>blocked this session</small></div>
+          <div><span id="sh-lists">…</span><small>filter lists</small></div>
+        </div>
+        <p class="note">Blocked requests never leave your computer, so ad networks never see your IP address.</p>
+      </section>
+
+      <!-- VPN -->
+      <section data-panel="vpn">
+        <div class="status-card" id="vpn-card">
+          <div>
+            <b id="vpn-headline">VPN is off</b>
+            <small id="vpn-sub">Sites can see your real IP address</small>
+          </div>
+          <input type="checkbox" class="switch big" id="vpn-enabled" aria-label="VPN on/off" />
+        </div>
+        <p class="warn" id="vpn-placeholder" hidden>
+          You're using a <b>placeholder server</b>. Enter your VPN provider's proxy details below to turn the VPN on.
+        </p>
+        <p class="error" id="vpn-error" hidden></p>
+
+        <div class="ip-row">
+          <button id="vpn-ip" class="btn ghost">Check my IP</button>
+          <code id="vpn-ip-out"></code>
+        </div>
+
+        <form id="vpn-form" class="form">
+          <h3>Server</h3>
+          <div class="grid">
+            <label>Protocol
+              <select name="scheme">
+                <option value="socks5">SOCKS5 (recommended)</option>
+                <option value="https">HTTPS</option>
+                <option value="http">HTTP</option>
+              </select>
+            </label>
+            <label>Port<input name="port" type="number" min="1" max="65535" required /></label>
+          </div>
+          <label>Server address<input name="host" type="text" spellcheck="false" required /></label>
+          <div class="grid">
+            <label>Username<input name="username" type="text" spellcheck="false" autocomplete="off" /></label>
+            <label>Password<input name="password" type="password" autocomplete="new-password" /></label>
+          </div>
+          <label>Don't use VPN for<input name="bypass" type="text" spellcheck="false" /></label>
+          <button class="btn primary" type="submit">Save server</button>
+          <p class="ok" id="vpn-saved" hidden></p>
+        </form>
+        <p class="note">
+          <b>Protected:</b> all page traffic, DNS lookups (with SOCKS5), and WebRTC.
+          <b>Kill switch:</b> if the server is down, pages won't load rather than leak your IP.
+        </p>
+      </section>
+
+      <!-- Cast -->
+      <section data-panel="cast">
+        <div class="now-casting" id="cast-now" hidden>
+          <small>Casting to <b id="cast-now-device"></b></small>
+          <b id="cast-now-title"></b>
+          <span class="state" id="cast-now-state"></span>
+          <div class="controls">
+            <button class="btn" id="cast-toggle">Pause</button>
+            <button class="btn danger" id="cast-stop">Stop</button>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h3>Video on this page</h3>
+          <button class="link" id="cast-rescan-media">Refresh</button>
+        </div>
+        <div id="cast-media" class="list"></div>
+
+        <div class="section-head">
+          <h3>TVs on your network</h3>
+          <button class="link" id="cast-scan">Search</button>
+        </div>
+        <div id="cast-devices" class="list"></div>
+
+        <p class="warn" id="cast-vpn-warn" hidden>
+          The TV downloads the video itself, so <b>it doesn't go through your VPN.</b>
+        </p>
+        <p class="error" id="cast-error" hidden></p>
+        <button class="btn primary wide" id="cast-go" disabled>Cast</button>
+        <p class="note">Works with Chromecast, Google TV and DLNA smart TVs (Samsung, LG, Sony…) on the same Wi-Fi. Streaming sites like YouTube and Netflix need their own TV apps.</p>
+      </section>
+    </aside>
+
+    <script src="ui.js"></script>
+  </body>
+</html>
