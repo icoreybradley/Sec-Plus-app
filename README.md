@@ -11,7 +11,12 @@ Welcome to the **Security+ Practice Test Application**. This tool provides a set
 
 ## Also in this repo: Harbor browser
 
-The [`browser/`](browser/) folder holds **Harbor**, a desktop privacy browser (Electron) with built-in ad blocking, a VPN switch, and casting to Chromecast/DLNA TVs. See [`browser/README.md`](browser/README.md) to run it.
+**Harbor** is a privacy browser with built-in ad blocking, a VPN, and casting to your TV:
+
+- [`browser/`](browser/): desktop app (Windows / Linux, Electron). See [`browser/README.md`](browser/README.md).
+- [`android/`](android/): Android app with a whole-phone WireGuard VPN. See [`android/README.md`](android/README.md).
+
+Installers are built automatically. Open the **Actions** tab and download the latest *Build Harbor for Windows* / *Build Harbor for Android* artifact.
 
 ## Installation Instructions
 1. Clone or download this repository to your local machine.
