@@ -131,6 +131,10 @@ class TabManager(
             mediaPlaybackRequiresUserGesture = true
             builtInZoomControls = true
             displayZoomControls = false
+            // Identify as regular Chrome for Android. The default WebView
+            // identity contains "; wv" and "Version/4.0", and many video
+            // sites refuse to play for "embedded browsers" when they see it.
+            userAgentString = UrlInput.chromeUserAgent(userAgentString)
             loadWithOverviewMode = true
             useWideViewPort = true
         }

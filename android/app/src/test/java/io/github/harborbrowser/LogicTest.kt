@@ -27,6 +27,17 @@ class UrlInputTest {
         assertTrue(UrlInput.isNavigable("https://ok.org/"))
     }
 
+    @Test fun userAgentLooksLikeChrome() {
+        val wv = "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36"
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
+            UrlInput.chromeUserAgent(wv),
+        )
+        // Already-clean strings are left alone
+        val chrome = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        assertEquals(chrome, UrlInput.chromeUserAgent(chrome))
+    }
+
     @Test fun hostOfStripsWww() {
         assertEquals("news.org", UrlInput.hostOf("https://www.news.org/x"))
         assertEquals("", UrlInput.hostOf("not a url"))

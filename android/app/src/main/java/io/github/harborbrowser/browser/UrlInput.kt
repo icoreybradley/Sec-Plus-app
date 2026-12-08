@@ -54,6 +54,14 @@ object UrlInput {
         }
     }
 
+    /**
+     * Turn Android WebView's user agent into the matching Chrome for Android
+     * one by removing the WebView-only markers ("; wv" and "Version/x.y").
+     * The Chrome version number stays the real one.
+     */
+    fun chromeUserAgent(webViewUa: String): String =
+        webViewUa.replace("; wv)", ")").replace(Regex(" Version/\\d+(\\.\\d+)*"), "")
+
     fun hostOf(url: String?): String {
         if (url == null) return ""
         return try {
