@@ -18,6 +18,7 @@ const { Tabs } = require('./tabs');
 const { AdBlock } = require('./adblock');
 const { Vpn } = require('./vpn');
 const { CastManager } = require('./cast');
+const { MediaSniffer } = require('./cast/media-sniffer');
 const { normalizeInput } = require('./url');
 
 const UI_FILE = path.join(__dirname, '..', 'renderer', 'index.html');
@@ -27,6 +28,7 @@ let tabs;
 const adblock = new AdBlock();
 const vpn = new Vpn();
 const cast = new CastManager();
+let sniffer; // MediaSniffer: needs the session, so it's created once the app is ready
 
 // Only one Harbor window process at a time.
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -120,7 +122,8 @@ function registerIpc() {
   handle('vpn:check-ip', () => vpn.checkIp());
 
   handle('cast:scan', () => cast.scan().then(() => cast.status()));
-  handle('cast:media', () => (tabs.activeContents ? cast.findMedia(tabs.activeContents) : { media: [], blobOnly: 0 }));
+  // Videos in the page's frames + what the tab downloaded (HLS/DASH playlists behind "blob:" players).
+  handle('cast:media', () => (tabs.activeContents ? cast.findMedia(tabs.activeContents, sniffer?.snapshot(tabs.activeId) ?? []) : { media: [], blobOnly: 0 }));
   handle('cast:start', async (deviceId, media) => {
     if (!media || typeof media.url !== 'string') throw new Error('Pick a video first');
     const clean = {
@@ -200,7 +203,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(UI_FILE);
 
-  tabs = new Tabs(win, { adblock, vpn });
+  tabs = new Tabs(win, { adblock, vpn, sniffer });
   tabs.on('change', pushState);
   tabs.on('fullscreen', (on) => win.webContents.send('fullscreen', on));
   win.on('closed', () => {
@@ -212,6 +215,9 @@ function createWindow() {
 app.whenReady().then(async () => {
   const ses = session.defaultSession;
   hardenSession(ses);
+  // Before createWindow(): Tabs gets the sniffer, and it should see the very
+  // first page's traffic.
+  sniffer = new MediaSniffer(ses);
   registerIpc();
   buildMenu();
   createWindow();

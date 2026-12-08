@@ -42,6 +42,7 @@ import io.github.harborbrowser.browser.TabHost
 import io.github.harborbrowser.browser.TabManager
 import io.github.harborbrowser.browser.UrlInput
 import io.github.harborbrowser.cast.CastController
+import io.github.harborbrowser.cast.MediaFinder
 import io.github.harborbrowser.cast.RokuClient
 import io.github.harborbrowser.cast.RokuProtocol
 import io.github.harborbrowser.vpn.VpnActivity
@@ -59,6 +60,7 @@ class MainActivity : AppCompatActivity(), TabHost {
     private var rokuActive: RokuProtocol.Device? = null
     private var rokuSearching = false
     private var rokuSearched = false
+    private var mediaSearching = false
     private lateinit var address: EditText
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -85,6 +87,7 @@ class MainActivity : AppCompatActivity(), TabHost {
             currentWebView = { tabs.active?.webView },
             onChange = { runOnUiThread { refreshToolbar(); sheetRefresh?.invoke() } },
             onMessage = { msg -> runOnUiThread { toast(msg) } },
+            networkMedia = { tabs.active?.mediaSnapshot().orEmpty() },
         )
 
         wireToolbar()
@@ -103,7 +106,16 @@ class MainActivity : AppCompatActivity(), TabHost {
             }
         })
 
-        tabs.newTab(intentUrl(intent) ?: UrlInput.HOME_URL)
+        // Android ended Harbor in the background (to free memory) and is now
+        // recreating it: bring the tabs back instead of opening a blank one.
+        val restored = savedInstanceState?.getBundle(STATE_TABS)?.let { tabs.restoreState(it) } ?: false
+        if (!restored) {
+            // A link opened from another app is handled only on a real first
+            // launch. When the screen is being recreated, `intent` is that same
+            // old launch intent and its link is already open in a restored tab.
+            val link = if (savedInstanceState == null) intentUrl(intent) else null
+            tabs.newTab(link ?: UrlInput.HOME_URL)
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -124,11 +136,28 @@ class MainActivity : AppCompatActivity(), TabHost {
     override fun onStart() {
         super.onStart()
         cast.start()
+        tabs.foreground = true // a tab whose page died in the background reloads now
     }
 
     override fun onStop() {
+        tabs.foreground = false
         cast.stopListening()
         super.onStop()
+    }
+
+    /**
+     * Android may end Harbor's process while it is in the background (for
+     * example while you use another app). Whatever is saved here is handed
+     * back to onCreate when you return, so your tabs and their back/forward
+     * history survive.
+     *
+     * Privacy: Android keeps this state only while Harbor's task exists in
+     * Recents; swiping Harbor away discards it. Nothing is written to Harbor's
+     * own storage, and backups are disabled (allowBackup="false" in the manifest).
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBundle(STATE_TABS, tabs.saveState())
     }
 
     override fun onDestroy() {
@@ -250,11 +279,11 @@ class MainActivity : AppCompatActivity(), TabHost {
         enabled.setOnCheckedChangeListener { _, on ->
             if (binding) return@setOnCheckedChangeListener
             ab.enabled = on
-            tabs.active?.webView?.reload()
+            tabs.reload()
         }
         siteOn.setOnCheckedChangeListener { _, on ->
             if (binding) return@setOnCheckedChangeListener
-            tabs.active?.let { ab.setSiteAllowed(it.pageHost, !on); it.webView.reload() }
+            tabs.active?.let { ab.setSiteAllowed(it.pageHost, !on); tabs.reload() }
         }
         v.findViewById<MaterialButton>(R.id.sh_update).setOnClickListener { view ->
             val btn = view as MaterialButton
@@ -332,14 +361,19 @@ class MainActivity : AppCompatActivity(), TabHost {
             v.findViewById<View>(R.id.cast_send).setOnClickListener { cast.castCurrentPage() }
             v.findViewById<View>(R.id.cast_toggle).setOnClickListener { cast.togglePlay() }
             v.findViewById<View>(R.id.cast_stop).setOnClickListener { cast.stop() }
-            v.findViewById<View>(R.id.roku_find).setOnClickListener { searchRoku() }
+            // "Search again" looks for Rokus and for the video again: the stream
+            // often only appears after you press play on the page.
+            v.findViewById<View>(R.id.roku_find).setOnClickListener {
+                searchRoku()
+                refreshMedia()
+            }
             v.findViewById<View>(R.id.roku_toggle).setOnClickListener { rokuPress(RokuProtocol.Key.PLAY_PAUSE) }
             v.findViewById<View>(R.id.roku_stop).setOnClickListener {
                 rokuPress(RokuProtocol.Key.HOME)
                 rokuActive = null
                 sheetRefresh?.invoke()
             }
-            cast.findMedia { sheetRefresh?.invoke() }
+            refreshMedia()
             if (!rokuSearched) searchRoku()
             val refresh: () -> Unit = {
                 renderRoku(v)
@@ -350,11 +384,16 @@ class MainActivity : AppCompatActivity(), TabHost {
                     "Tap the cast icon on the right to choose a Chromecast."
                 }
                 val result = cast.lastResult
+                val first = result?.media?.firstOrNull()
                 v.findViewById<TextView>(R.id.cast_media).text = when {
-                    result == null -> "Looking for video on this page…"
-                    result.media.isNotEmpty() -> "Video found: " + result.media.first().url.substringAfterLast('/').substringBefore('?').take(60)
-                    result.blobOnly > 0 -> "This site's player can't be cast. Use the site's own TV app."
-                    else -> "No video found on this page yet. Start the video, then reopen this panel."
+                    result == null || (mediaSearching && first == null) -> "Looking for video on this page…"
+                    // Name the site too: a link from the page's traffic can come
+                    // from any frame on the page, including an ad.
+                    first != null && first.fromNetwork ->
+                        "Video found in page traffic: ${MediaFinder.fileName(first.url)} from ${MediaFinder.siteOf(first.url)}"
+                    first != null -> "Video found: " + MediaFinder.fileName(first.url)
+                    result.blobOnly > 0 -> CANT_CAST
+                    else -> NO_VIDEO_YET
                 }
                 v.findViewById<View>(R.id.cast_send).isEnabled = cast.isConnected && (result?.media?.isNotEmpty() == true)
                 v.findViewById<View>(R.id.cast_controls).visibility = if (cast.isConnected) View.VISIBLE else View.GONE
@@ -384,23 +423,46 @@ class MainActivity : AppCompatActivity(), TabHost {
         }
     }
 
-    private fun castToRoku(device: RokuProtocol.Device) {
-        val media = cast.lastResult?.media?.firstOrNull()
-        if (media == null) {
-            toast(if ((cast.lastResult?.blobOnly ?: 0) > 0) "This site's player can't be cast. Use the site's own TV app." else "No video found on this page. Start the video, then try again.")
-            return
-        }
-        val wv = tabs.active?.webView
-        lifecycleScope.launch {
-            try {
-                roku.play(device, media, wv?.title.orEmpty())
-                rokuActive = device
-                wv?.evaluateJavascript(io.github.harborbrowser.cast.MediaFinder.PAUSE_SCRIPT, null)
-                toast("Sent to ${device.name}")
-            } catch (e: Exception) {
-                toast(e.message ?: "Couldn't reach the Roku")
-            }
+    /**
+     * Look for video on the current page again. The page may have started
+     * playing (and so requested its stream) since the last look.
+     */
+    private fun refreshMedia(then: (MediaFinder.Result) -> Unit = {}) {
+        mediaSearching = true
+        sheetRefresh?.invoke()
+        cast.findMedia { result ->
+            mediaSearching = false
             sheetRefresh?.invoke()
+            then(result)
+        }
+    }
+
+    private fun castToRoku(device: RokuProtocol.Device) {
+        val tab = tabs.active
+        val shown = cast.lastResult?.media?.firstOrNull() // what the panel showed when you tapped
+        // Search again instead of reusing the result from when this panel
+        // opened: that was before you pressed play, so it can be out of date.
+        refreshMedia { result ->
+            val media = result.media.firstOrNull()
+            if (media == null) {
+                toast(if (result.blobOnly > 0) CANT_CAST else NO_VIDEO_YET)
+            } else if (MediaFinder.needsConfirmation(media, shown)) {
+                // New, and only seen in the page's traffic (maybe an ad frame):
+                // the panel now names its file and site. Send it on the next tap.
+                toast("Video found in this page's traffic, from ${MediaFinder.siteOf(media.url)}. Check it above, then tap ${device.name} again.")
+            } else {
+                lifecycleScope.launch {
+                    try {
+                        roku.play(device, media, tab?.webView?.title.orEmpty())
+                        rokuActive = device
+                        tab?.webView?.evaluateJavascript(MediaFinder.PAUSE_SCRIPT, null) // don't play twice
+                        toast("Sent to ${device.name}")
+                    } catch (e: Exception) {
+                        toast(e.message ?: "Couldn't reach the Roku")
+                    }
+                    sheetRefresh?.invoke()
+                }
+            }
         }
     }
 
@@ -450,7 +512,7 @@ class MainActivity : AppCompatActivity(), TabHost {
                         address.requestFocus()
                         showKeyboard()
                     }
-                    R.id.m_reload -> tabs.active?.webView?.reload()
+                    R.id.m_reload -> tabs.reload()
                     R.id.m_cast -> showCastSheet()
                     R.id.m_vpn -> startActivity(Intent(this@MainActivity, VpnActivity::class.java))
                     R.id.m_shield -> showShieldSheet()
@@ -523,5 +585,12 @@ class MainActivity : AppCompatActivity(), TabHost {
         address.post {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
         }
+    }
+
+    private companion object {
+        /** Key of the tabs in the saved instance state. */
+        const val STATE_TABS = "harbor.tabs"
+        const val CANT_CAST = "This site's player can't be cast. Use the site's own TV app."
+        const val NO_VIDEO_YET = "No video found yet. Press play on the video, wait a few seconds, then tap Search again."
     }
 }

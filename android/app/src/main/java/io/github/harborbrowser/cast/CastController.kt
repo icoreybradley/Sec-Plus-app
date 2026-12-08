@@ -1,6 +1,8 @@
 package io.github.harborbrowser.cast
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -22,6 +24,8 @@ class CastController(
     private val currentWebView: () -> WebView?,
     private val onChange: () -> Unit,
     private val onMessage: (String) -> Unit,
+    /** Video/audio URLs the current tab's page requested (see Tab.mediaSnapshot). */
+    private val networkMedia: () -> List<String> = { emptyList() },
 ) {
     /** Null when Google Play services (and so casting) isn't available on this phone. */
     @Suppress("DEPRECATION")
@@ -33,6 +37,8 @@ class CastController(
 
     var lastResult: MediaFinder.Result? = null
         private set
+
+    private val mainThread = Handler(Looper.getMainLooper())
 
     val session: CastSession? get() = castContext?.sessionManager?.currentCastSession
     val isConnected: Boolean get() = session?.isConnected == true
@@ -49,7 +55,7 @@ class CastController(
         override fun onSessionStarted(session: CastSession, sessionId: String) {
             session.remoteMediaClient?.registerCallback(mediaCallback)
             onChange()
-            castCurrentPage() // picked a TV: send the video right away
+            castCurrentPage(auto = true) // picked a TV: send the video right away
         }
         override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
             session.remoteMediaClient?.registerCallback(mediaCallback)
@@ -77,25 +83,51 @@ class CastController(
         client?.unregisterCallback(mediaCallback)
     }
 
-    /** Look for video on the current page. */
+    /**
+     * Look for video on the current page: what the page shows, then what it
+     * downloaded. [done] is called once, on the main thread.
+     */
     fun findMedia(done: (MediaFinder.Result) -> Unit) {
         val wv = currentWebView() ?: return done(MediaFinder.Result(emptyList(), 0))
-        wv.evaluateJavascript(MediaFinder.SCRIPT) { json ->
-            val result = MediaFinder.parse(json, wv.url)
-            lastResult = result
-            done(result)
+        // Both taken now, from the same tab. The answer can take up to 3 s,
+        // and by then you may be on another tab: its traffic must not be
+        // mixed into this page's results.
+        val pageUrl = wv.url
+        val network = networkMedia()
+        var answered = false
+        val finish: (String?) -> Unit = { json ->
+            if (!answered) {
+                answered = true
+                val result = MediaFinder.parse(json, pageUrl, network)
+                lastResult = result
+                done(result)
+            }
         }
+        wv.evaluateJavascript(MediaFinder.SCRIPT) { json -> finish(json) }
+        // A busy or frozen page (or one whose renderer just died) may never
+        // answer. Then go on with what was seen in its network traffic.
+        mainThread.postDelayed({ finish(null) }, SCAN_TIMEOUT_MS)
     }
 
-    /** Send the first video on the current page to the connected TV. */
-    fun castCurrentPage() {
+    /**
+     * Send the first video on the current page to the connected TV.
+     * [auto]: called because a TV was just picked, not because you tapped Send.
+     */
+    fun castCurrentPage(auto: Boolean = false) {
         val wv = currentWebView()
+        // What the Cast panel shows right now, before this new search.
+        val shown = if (auto) null else lastResult?.media?.firstOrNull()
         findMedia { result ->
             val media = result.media.firstOrNull()
             when {
                 !isConnected -> onMessage("Pick a TV with the Cast button first")
                 media == null && result.blobOnly > 0 -> onMessage("This site's player can't be cast. Use the site's own TV app (e.g. YouTube).")
-                media == null -> onMessage("No video found on this page. Start the video, then try again.")
+                media == null -> onMessage("No video found yet. Press play on the video, wait a few seconds, then try again.")
+                // Found only in the page's traffic, possibly from an ad frame:
+                // show it (the panel now names its file and site) and let you
+                // tap Send instead of sending it unseen.
+                MediaFinder.needsConfirmation(media, shown) ->
+                    onMessage("Video found in this page's traffic, from ${MediaFinder.siteOf(media.url)}. Check it in the Cast panel, then tap Send.")
                 else -> {
                     load(media, wv?.title)
                     wv?.evaluateJavascript(MediaFinder.PAUSE_SCRIPT, null) // don't play twice
@@ -132,5 +164,9 @@ class CastController(
     fun stop() {
         castContext?.sessionManager?.endCurrentSession(true)
         onChange()
+    }
+
+    private companion object {
+        const val SCAN_TIMEOUT_MS = 3_000L
     }
 }

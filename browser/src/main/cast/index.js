@@ -8,6 +8,12 @@
  * (YouTube, Netflix) use "blob:" addresses that only exist inside the
  * browser, so they can't be handed to a TV this way. Their own apps on the
  * TV do that, using private app IDs.
+ *
+ * Where we look for videos:
+ *  1. Every frame of the page, including embedded players in iframes from
+ *     other sites (FIND_MEDIA_SCRIPT reads <video>/<audio> elements).
+ *  2. What the tab downloaded (media-sniffer.js). This finds the HLS/DASH
+ *     playlist behind many "blob:" players, which step 1 can't see.
  */
 
 const { EventEmitter } = require('node:events');
@@ -33,6 +39,12 @@ function guessContentType(url, tag) {
   return tag === 'audio' ? 'audio/mpeg' : 'video/mp4';
 }
 
+const MAX_URL_LENGTH = 4096;
+const MAX_DOM_ITEMS = 20; // <video>/<audio> elements, all frames together
+const MAX_NETWORK_ITEMS = 10; // extra candidates from the tab's traffic
+const MAX_FRAMES = 50; // ad-heavy pages can have many iframes
+const FRAME_TIMEOUT_MS = 2000;
+
 // Runs inside the web page. Must be self-contained (no outside variables).
 const FIND_MEDIA_SCRIPT = `(() => {
   const out = [];
@@ -52,11 +64,36 @@ const FIND_MEDIA_SCRIPT = `(() => {
 
 const PAUSE_PAGE_MEDIA_SCRIPT = `document.querySelectorAll('video, audio').forEach(el => { try { el.pause(); } catch {} })`;
 
+/** Resolve to `fallback` if `promise` takes longer than `ms`. A frozen,
+ *  busy or half-loaded iframe must not make the Cast panel hang forever. */
+function withTimeout(promise, ms, fallback) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Run FIND_MEDIA_SCRIPT in one frame (or a whole WebContents). Never throws:
+ *  a frame that is gone, navigating or slow just contributes nothing. */
+async function findMediaIn(target) {
+  try {
+    const result = await withTimeout(target.executeJavaScript(FIND_MEDIA_SCRIPT, false), FRAME_TIMEOUT_MS, []);
+    return Array.isArray(result) ? result : [];
+  } catch {
+    return [];
+  }
+}
+
+const isPlaylistType = (type) => /mpegurl|dash\+xml/i.test(type);
+
 /**
  * Turn the page's raw (untrusted!) answer into a clean list of castable media.
+ * `network` is what media-sniffer.js saw the tab download ({ url, contentType }),
+ * also website-controlled, so it is checked again here.
  * Exported for tests.
  */
-function normalizeMedia(raw, pageUrl, pageTitle) {
+function normalizeMedia(raw, pageUrl, pageTitle, network = []) {
   const media = [];
   let blobOnly = 0;
   const seen = new Set();
@@ -87,6 +124,36 @@ function normalizeMedia(raw, pageUrl, pageTitle) {
       title: String(pageTitle || '').slice(0, 120),
     });
   }
+
+  // Then what the tab downloaded. Playlists (HLS/DASH) go first: a playlist
+  // is the whole video, while a plain file seen in traffic is often just a
+  // chunk the page's own player fetched, or a short preview clip.
+  const candidates = (Array.isArray(network) ? network : [])
+    .slice(0, 100)
+    .filter((m) => m && typeof m.url === 'string' && m.url.length <= MAX_URL_LENGTH && /^https?:\/\//i.test(m.url))
+    .map((m) => ({
+      url: m.url,
+      // Only a plain "type/subtype" is passed on to the TV; anything odd is re-guessed.
+      contentType:
+        typeof m.contentType === 'string' && /^[\w.+-]{1,64}\/[\w.+-]{1,64}$/.test(m.contentType) ? m.contentType : guessContentType(m.url),
+    }));
+  const ordered = [...candidates.filter((m) => isPlaylistType(m.contentType)), ...candidates.filter((m) => !isPlaylistType(m.contentType))];
+  let added = 0;
+  for (const { url, contentType } of ordered) {
+    if (added >= MAX_NETWORK_ITEMS) break;
+    if (seen.has(url)) continue; // already found on the page itself
+    seen.add(url);
+    media.push({
+      url,
+      contentType,
+      tag: contentType.toLowerCase().startsWith('audio/') ? 'audio' : 'video',
+      time: 0,
+      duration: 0,
+      title: String(pageTitle || '').slice(0, 120),
+      fromNetwork: true,
+    });
+    added += 1;
+  }
   return { media, blobOnly };
 }
 
@@ -111,14 +178,36 @@ class CastManager extends EventEmitter {
     return this.devices;
   }
 
-  async findMedia(webContents) {
-    let raw = [];
+  /**
+   * List castable media for a tab: <video>/<audio> elements in every frame,
+   * plus `networkMedia` (what the tab downloaded, from MediaSniffer.snapshot).
+   */
+  async findMedia(webContents, networkMedia = []) {
+    // Embedded players usually live in an iframe from another site (a video
+    // host's player on a news article). webContents.executeJavaScript only
+    // reaches the top page, so ask every frame. The main process may do this
+    // even for cross-origin frames; the page itself could not.
+    let frames = [];
     try {
-      raw = await webContents.executeJavaScript(FIND_MEDIA_SCRIPT, false);
+      const main = webContents.mainFrame;
+      if (main) frames = Array.isArray(main.framesInSubtree) && main.framesInSubtree.length ? main.framesInSubtree : [main];
     } catch {
-      /* page not ready / navigation in progress */
+      frames = []; // page being torn down
     }
-    return normalizeMedia(raw, webContents.getURL(), webContents.getTitle());
+    const targets = frames.length ? frames.slice(0, MAX_FRAMES) : [webContents];
+    const results = await Promise.all(targets.map(findMediaIn));
+
+    // framesInSubtree starts with the main frame, so the top page's videos
+    // come first. The cap stops a page with many players (or a hostile one)
+    // from flooding the list.
+    const raw = [];
+    for (const items of results) {
+      for (const item of items) {
+        if (raw.length >= MAX_DOM_ITEMS) break;
+        raw.push(item);
+      }
+    }
+    return normalizeMedia(raw, webContents.getURL(), webContents.getTitle(), networkMedia);
   }
 
   async cast(deviceId, media, webContents) {

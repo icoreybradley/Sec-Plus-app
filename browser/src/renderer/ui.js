@@ -241,7 +241,7 @@ function renderCast() {
     mediaBox.replaceChildren(
       h('div', { class: 'empty' }, castUi.blobOnly
         ? "This site's player is locked to the browser (a “blob:” stream), so it can't be sent to a TV. Try the site's own TV app."
-        : 'No video found on this page. Start playing a video, then press Refresh.'),
+        : 'No video found yet. Press play on the video, wait a few seconds, then press Refresh.'),
     );
   } else {
     mediaBox.replaceChildren(
@@ -252,11 +252,15 @@ function renderCast() {
         } catch {
           /* keep raw */
         }
+        // fromNetwork: not a <video> on the page but a file the page downloaded
+        // (often the playlist behind a "blob:" player). Say so, so it's clear why
+        // an entry shows up that you can't see on the page.
+        const details = [file, fmtTime(m.time) && `from ${fmtTime(m.time)}`, m.fromNetwork && 'found in page traffic'];
         const btn = h(
           'button',
           { class: `option${i === castUi.mediaIndex ? ' selected' : ''}`, title: m.url },
           svg(m.tag === 'audio' ? ICON.music : ICON.film),
-          h('span', {}, h('b', {}, m.title || file), h('small', {}, [file, fmtTime(m.time) && `from ${fmtTime(m.time)}`].filter(Boolean).join(' · '))),
+          h('span', {}, h('b', {}, m.title || file), h('small', {}, details.filter(Boolean).join(' · '))),
         );
         btn.addEventListener('click', () => {
           castUi.mediaIndex = i;

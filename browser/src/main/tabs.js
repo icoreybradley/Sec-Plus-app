@@ -36,11 +36,12 @@ p{color:#a3aab8}</style><main><h1>Can't reach this page</h1><p><code>${escapeHtm
 }
 
 class Tabs extends EventEmitter {
-  constructor(win, { adblock, vpn }) {
+  constructor(win, { adblock, vpn, sniffer }) {
     super();
     this.win = win;
     this.adblock = adblock;
     this.vpn = vpn;
+    this.sniffer = sniffer; // remembers media each tab downloaded, for casting (optional)
     this.tabs = new Map(); // id -> { view, favicon, errorUrl }
     this.order = [];
     this.activeId = null;
@@ -89,6 +90,18 @@ class Tabs extends EventEmitter {
       }
       this.changed();
     });
+    // New page: the old page's videos must not be offered for casting.
+    // We forget them when the new page *commits* (did-navigate fires only for
+    // a finished main-frame, cross-document navigation), not when it starts:
+    //  - Until the commit, the old page is still on screen and still loading
+    //    (a live player keeps re-fetching its playlist). Clearing earlier
+    //    would file those under the new page.
+    //  - Many navigations never commit (a download link, a "204 No Content"
+    //    answer). The old page and its video stay, so its list must too.
+    // The new page can't request anything before it commits, so none of its
+    // media is lost. (If the new page is itself a video file, normalizeMedia
+    // finds it from the page address.)
+    wc.on('did-navigate', () => this.sniffer?.clear(id));
     wc.on('did-fail-load', (_e, code, description, failedUrl, isMainFrame) => {
       // -3 = aborted (user hit stop / navigated away): not an error.
       if (!isMainFrame || code === -3 || !isNavigableUrl(failedUrl)) return;
@@ -142,6 +155,7 @@ class Tabs extends EventEmitter {
     this.order.splice(idx, 1);
     this.tabs.delete(id);
     this.adblock.forgetTab(id);
+    this.sniffer?.forget(id);
     this.win.contentView.removeChildView(tab.view);
     tab.view.webContents.close();
     if (this.order.length === 0) {

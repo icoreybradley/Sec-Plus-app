@@ -24,6 +24,8 @@ Requires Android 8.0 or newer.
 
 Tap the **Cast** button in the bottom bar. Rokus on your Wi-Fi are listed automatically: tap one to send the video on the current page.
 
+Harbor looks for video in two places: the page's own video players, and the page's network traffic (stream playlists like `.m3u8`/`.mpd` and video files). The second finds players embedded from another site and streaming players that hide their real address. If nothing is found, press play on the video, wait a few seconds, then tap **Search again**. The newest video comes first. A link found only in the traffic could come from any frame on the page, ads included, so the Cast panel names its site and Harbor sends it only after showing it to you (tap **Send**, or the Roku, again). Blocked ad/tracker requests are never offered, and the list of found links stays in memory only.
+
 **Roku:** on the Roku, turn on **Settings → System → Advanced system settings → Control by mobile apps** (set it to *Enabled*). Roku's control system has no password, so newer Rokus switch it off until you allow it. Harbor sends the video's link to Roku's built-in "Play on Roku" player. Play/Pause and Stop work like the Roku remote's buttons.
 
 If Harbor's VPN is on and no TVs show up, pause the VPN and search again.
@@ -70,6 +72,8 @@ Use **Paste or write config**: Harbor pre-fills a template with a freshly genera
 | Third-party cookies off | Cross-site tracking |
 | Blocklist updates: HTTPS only, no redirects, size cap, minimum-size sanity check | Tampered or truncated lists |
 | Cast/VPN notice: TV traffic doesn't use the phone's VPN | Honest limits, no false sense of security |
+| Tabs survive Android closing Harbor in the background, using Android's own saved-screen state (kept only while Harbor is in Recents; swiping Harbor away discards it; nothing written to Harbor's storage) | Your pages come back without keeping a browsing history on disk |
+| A crashed or killed page process is replaced with a fresh one, with a crash-loop limit | A bad page can't crash the whole app or reload forever |
 | Gradle wrapper validated in CI; library repositories locked to Google + Maven Central | Supply-chain attacks |
 
 ## Build it yourself
@@ -103,7 +107,8 @@ app/src/main/java/io/github/harborbrowser/
   MainActivity.kt          browser screen: toolbar, sheets, fullscreen video
   HarborApp.kt             app-wide objects; restarts the VPN for Always-on
   browser/UrlInput.kt      address bar rules (unit-tested)
-  browser/Tabs.kt          hardened WebView tabs, request blocking, downloads
+  browser/Tabs.kt          hardened WebView tabs, request blocking, downloads, tab recovery
+  browser/TabRecovery.kt   rules for saving/restoring tabs and crash loops (unit-tested)
   adblock/Blocklist.kt     hosts-file parser + subdomain matching (unit-tested)
   adblock/AdBlocker.kt     loading, per-site allowlist, HTTPS list updates
   vpn/WgConfigCheck.kt     leak warnings & placeholder detection (unit-tested)

@@ -62,13 +62,14 @@ How it protects you:
 ## Casting
 
 1. Open a page with a video and start it (so the page loads the video).
-2. Click the **Cast** icon. Harbor lists the videos on the page and the TVs on your network.
+2. Click the **Cast** icon. Harbor lists the videos on the page (including players embedded from other sites) and the TVs on your network. If nothing shows up yet, wait a few seconds and press **Refresh**.
 3. Pick both and press **Cast**. Use Pause / Stop in the panel.
 
 What can be cast: videos with a real web address (MP4, WebM, HLS `.m3u8`, MP3…). The TV downloads the video **itself**, so:
 
 - It won't go through Harbor's VPN (Harbor warns you about this).
-- Sites like **YouTube and Netflix** use browser-only `blob:` streams and private TV apps, so they can't be cast this way. Use their TV apps.
+- Many players hide the video behind a browser-only `blob:` address. Harbor also watches what the tab downloads and offers any HLS/DASH playlist or video file it sees (marked *found in page traffic*), which often makes those players castable. These addresses are kept in memory only, never logged or saved, and are forgotten when the page changes.
+- Sites like **YouTube and Netflix** use protected streams and private TV apps, so they can't be cast this way. Use their TV apps.
 
 **Roku:** on the Roku, turn on **Settings → System → Advanced system settings → Control by mobile apps** (set it to *Enabled*). Roku's control system has no password, so newer Rokus switch it off until you allow it. Harbor sends the video's link to Roku's built-in "Play on Roku" player. Play/Pause and Stop work like the Roku remote's buttons.
 
@@ -94,7 +95,8 @@ src/
       dlna.js            DLNA/UPnP client (SOAP over HTTP, XML escaping)
       roku.js            Roku client (ECP over HTTP: Play on Roku + remote keys)
       discovery.js       mDNS (Chromecast) + SSDP (DLNA) discovery
-      index.js           CastManager: finds videos on the page, runs sessions
+      index.js           CastManager: finds videos in every frame, runs sessions
+      media-sniffer.js   spots HLS/DASH playlists and video files in a tab's traffic
   preload/ui-preload.js  the only bridge between the toolbar UI and main
   renderer/              the toolbar UI (HTML/CSS/JS, strict CSP)
 test/                    unit tests, including a fake Chromecast and fake TV
