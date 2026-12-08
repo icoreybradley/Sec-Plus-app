@@ -55,6 +55,10 @@ input,select,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);ba
 textarea{min-height:80px;resize:vertical}
 input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:3px solid color-mix(in srgb,var(--red) 55%,transparent);outline-offset:1px}
 .field{margin-bottom:12px}
+.check{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-weight:600;margin:4px 0 12px;cursor:pointer}
+.check input{width:22px;height:22px;min-height:0;accent-color:var(--red)}
+.check .hint{flex-basis:100%;padding-left:32px}
+.chip{min-height:36px;padding:4px 10px;border:1px dashed var(--line)}
 .fields{display:grid;align-items:end;gap:0 14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
 .inline-num{display:flex;align-items:center;gap:6px}
 .inline-num span{color:var(--muted);white-space:nowrap}

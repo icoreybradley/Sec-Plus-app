@@ -21,11 +21,29 @@ const DEFAULT = {
     bizName: '', owner: '', phone: '', email: '', address: '', license: '', logo: '',
     taxRate: 0, laborCost: 35, laborBill: 75, markup: 20, overhead: 15, contingency: 5, margin: 25,
     minCharge: 150, terms: 14, invPrefix: 'INV-', estPrefix: 'EST-', nextInv: 1001, nextEst: 1001,
-    payInfo: '', footer: 'Thank you for your business!'
+    payInfo: '', footer: 'Thank you for your business!',
+    tripCharge: 15, shopSupplies: 10, warrantyDays: 30
   },
   customers: [], docs: [], pricebook: [], bid: null,
   rate: { income: 60000, expenses: 15000, hours: 30, weeks: 48 }
 };
+
+const CLAUSES = [
+  ['Flat rate', () => 'Flat-rate price for the work described. If I find anything else that needs fixing, I will tell you the price and get your OK before doing it.'],
+  ['Labor warranty', () => `Labor guaranteed for ${num(S().warrantyDays) || 30} days.`],
+  ['Diagnostic fee', () => 'The diagnostic fee is due even if you decide not to go ahead with the repair. It is credited toward the repair if you do.'],
+  ['Old parts returned', () => 'Old parts returned to the customer.'],
+  ['Old parts recycled', () => 'Old parts and batteries taken for recycling.'],
+  ['Not worth fixing', () => 'If the repair would cost more than the item is worth, I will tell you before starting.']
+];
+const PARTS_NOTE = 'Parts supplied by the customer. My warranty covers my labor only, not the parts.';
+const STARTER_PB = [
+  ['Diagnostic / troubleshooting', 'hr', 0, 65], ['Service call (first 30 min)', 'visit', 0, 75],
+  ['Battery replacement, labor only (customer batteries)', 'job', 0, 150], ['Install customer-supplied part', 'hr', 0, 65],
+  ['Clean & tune-up', 'job', 0, 90], ['Terminal / connector cleaning', 'job', 0, 25],
+  ['Solder repair / connector replacement', 'each', 3, 45], ['Electronics board diagnosis', 'hr', 0, 65],
+  ['Shop supplies', 'job', 8, 12], ['Trip charge', 'trip', 10, 15]
+];
 
 let db = load();
 const S = () => db.settings;
@@ -110,7 +128,7 @@ function calcBid(b) {
   const hours = num(b.workers) * num(b.hours);
   const labor = hours * num(b.laborCost);
   const mat = b.materials.reduce((a, m) => a + num(m.qty) * num(m.cost), 0);
-  const other = num(b.travel) + num(b.equipment) + num(b.disposal) + num(b.subs);
+  const other = num(b.travel) + num(b.supplies) + num(b.equipment) + num(b.disposal) + num(b.subs);
   const direct = labor + mat + other;
   const overhead = direct * num(b.overhead) / 100;
   const breakEven = direct + overhead;
@@ -123,8 +141,11 @@ function calcBid(b) {
   if (minApplied) target = num(st.minCharge);
   const profit = target - basis;
   const perHr = hours > 0 ? (target - mat - other) / hours : 0;
+  const discount = r2(target * Math.min(Math.max(num(b.discountPct), 0), 100) / 100);
+  const final = r2(target - discount);
+  const perHrFinal = hours > 0 ? (final - mat - other) / hours : 0;
   return {
-    hours, labor, mat, other, direct, overhead, breakEven, cont, basis, target, profit, perHr, minApplied,
+    hours, labor, mat, other, direct, overhead, breakEven, cont, basis, target, profit, perHr, minApplied, discount, final, perHrFinal,
     premium: Math.ceil(target * 1.15 / 5) * 5,
     floor: Math.ceil(breakEven),
     markupEq: m < 1 ? (m / (1 - m)) * 100 : 0
@@ -146,20 +167,27 @@ function newDoc(kind, extra = {}) {
 function docFromBid(kind) {
   const b = db.bid, c = calcBid(b);
   if (c.direct <= 0) return toast('Enter labor or material costs first.');
-  const mk = 1 + num(S().markup) / 100; const items = []; let matSell = 0;
+  const mk = 1 + num(S().markup) / 100; const items = []; let sold = 0;
+  const add = (desc, qty, price) => { items.push({ desc, qty, price }); sold += qty * price; };
+  if (num(b.travel) > 0) add('Trip charge', 1, r2(num(b.travel)));
+  if (num(b.supplies) > 0) add('Shop supplies', 1, r2(num(b.supplies)));
   for (const m of b.materials) {
     if (num(m.qty) * num(m.cost) <= 0) continue;
-    const p = r2(num(m.cost) * mk); items.push({ desc: m.desc || 'Materials', qty: num(m.qty), price: p }); matSell += p * num(m.qty);
+    add(m.desc || 'Parts', num(m.qty), r2(num(m.cost) * mk));
   }
-  const rest = r2(c.target - matSell);
-  if (rest > 0) items.unshift({ desc: `Labor & job costs${c.hours ? ` (${+c.hours.toFixed(2)} crew hrs)` : ''}`, qty: 1, price: rest });
-  else { items.length = 0; items.push({ desc: b.job || 'Project', qty: 1, price: c.target }); }
-  const d = newDoc(kind, { title: b.job || '', customerId: b.customerId || '', items, bidCost: r2(c.basis), actualCost: '' });
+  const rest = r2(c.target - sold), hourlyStyle = b.style === 'hourly' && c.hours > 0;
+  if (rest > 0) items.unshift(hourlyStyle
+    ? { desc: 'Labor (hourly)', qty: +c.hours.toFixed(2), price: r2(rest / c.hours) }
+    : { desc: `${b.job ? b.job + ' — ' : ''}labor, flat rate`, qty: 1, price: rest });
+  else { items.length = 0; items.push({ desc: b.job || 'Repair', qty: 1, price: c.target }); }
+  const notes = [b.style !== 'hourly' && CLAUSES[0][1](), CLAUSES[1][1]()].filter(Boolean).join('\n');
+  const d = newDoc(kind, { title: b.job || '', customerId: b.customerId || '', items, bidCost: r2(c.basis), actualCost: '',
+    discount: c.discount, discountLabel: c.discount ? (b.discountLabel || 'Discount') : '', custParts: !!b.custParts, notes });
   location.hash = 'edit-' + d.id;
 }
 function convertToInvoice(est) {
   const inv = newDoc('invoice', {
-    customerId: est.customerId, title: est.title, items: structuredClone(est.items), discount: est.discount,
+    customerId: est.customerId, title: est.title, items: structuredClone(est.items), discount: est.discount, discountLabel: est.discountLabel, custParts: est.custParts,
     taxRate: est.taxRate, notes: est.notes, fromEstimate: est.number, bidCost: est.bidCost
   });
   est.status = 'converted'; save();
@@ -225,7 +253,7 @@ function buildPDF(d) {
     y += lines.length * 13 + 6; pdf.setDrawColor(235); pdf.line(M, y - 2, R, y - 2); y += 10;
   }
   const rows = [['Subtotal', t.sub]];
-  if (t.disc) rows.push(['Discount', -t.disc]);
+  if (t.disc) rows.push([d.discountLabel || 'Discount', -t.disc]);
   if (t.tax) rows.push([`Tax (${num(d.taxRate)}%)`, t.tax]);
   rows.push(['Total', t.total, true]);
   for (const p of d.payments || []) rows.push([`Paid ${fmtDate(p.date)}${p.method ? ' · ' + p.method : ''}`, -num(p.amount)]);
@@ -242,6 +270,7 @@ function buildPDF(d) {
     font(9, true); gray(); pdf.text(title, M, y); y += 13; font(10); ink(); pdf.text(lines, M, y); y += lines.length * 13 + 12;
   };
   if (d.kind === 'invoice' && L !== 'Receipt') block('HOW TO PAY', st.payInfo);
+  if (d.custParts) block('PARTS', PARTS_NOTE);
   block('NOTES', d.notes);
   if (d.kind === 'estimate') {
     need(60); y += 30; pdf.setDrawColor(18); pdf.setLineWidth(.7); pdf.line(M, y, 360, y); pdf.line(390, y, R, y);
@@ -351,7 +380,7 @@ function vDoc(id) {
     </tbody></table>
     <div class="tot">
       <div><span>Subtotal</span><span>${money(t.sub)}</span></div>
-      ${t.disc ? `<div><span>Discount</span><span>−${money(t.disc)}</span></div>` : ''}
+      ${t.disc ? `<div><span>${esc(d.discountLabel || 'Discount')}</span><span>−${money(t.disc)}</span></div>` : ''}
       ${t.tax ? `<div><span>Tax (${num(d.taxRate)}%)</span><span>${money(t.tax)}</span></div>` : ''}
       <div class="big"><span>Total</span><span>${money(t.total)}</span></div>
       ${(d.payments || []).map(p => `<div><span>Paid ${esc(fmtDate(p.date))}${p.method ? ' · ' + esc(p.method) : ''}</span><span>−${money(p.amount)}</span></div>`).join('')}
@@ -359,6 +388,7 @@ function vDoc(id) {
       ${est && num(d.deposit) ? `<div class="big"><span>Deposit to start</span><span>${money(d.deposit)}</span></div>` : ''}
     </div>
     ${d.kind === 'invoice' && L !== 'Receipt' && st.payInfo ? `<h3 style="margin-top:22px">How to pay</h3><div class="fine">${esc(st.payInfo)}</div>` : ''}
+    ${d.custParts ? `<h3 style="margin-top:18px">Parts</h3><div class="fine">${esc(PARTS_NOTE)}</div>` : ''}
     ${d.notes ? `<h3 style="margin-top:18px">Notes</h3><div class="fine">${esc(d.notes)}</div>` : ''}
     ${est ? `<div class="sig"><div>Accepted by (signature)</div><div>Date</div></div>` : ''}
     ${st.footer ? `<p style="text-align:center;font-weight:700;margin-top:28px">${esc(st.footer)}</p>` : ''}
@@ -386,10 +416,12 @@ function vEdit(id) {
     <div class="card">
       <div class="fields">
         <div class="field"><label for="e-disc">Discount $</label><input id="e-disc" type="number" inputmode="decimal" step="0.01" data-d="discount" value="${esc(d.discount)}"></div>
+        <div class="field"><label for="e-dl">Discount name</label><input id="e-dl" data-d="discountLabel" value="${esc(d.discountLabel || '')}" placeholder="Friend discount"></div>
         <div class="field"><label for="e-tax">Tax %</label><input id="e-tax" type="number" inputmode="decimal" step="0.01" data-d="taxRate" value="${esc(d.taxRate)}"></div>
         ${inv ? '' : `<div class="field"><label for="e-dep">Deposit to start $</label><input id="e-dep" type="number" inputmode="decimal" step="0.01" data-d="deposit" value="${esc(d.deposit)}"></div>`}
       </div>
       ${inv ? `<div class="field"><label for="e-act">Actual job cost $ <span class="hint">Private — what the job really cost you. Used to show your real profit.</span></label><input id="e-act" type="number" inputmode="decimal" step="0.01" data-d="actualCost" value="${esc(d.actualCost)}" placeholder="${d.bidCost ? 'Bid estimated ' + money(d.bidCost) : ''}"></div>` : ''}
+      <label class="check"><input type="checkbox" data-d="custParts" ${d.custParts ? 'checked' : ''}> Customer supplied the parts <span class="hint">Prints: “${esc(PARTS_NOTE)}”</span></label>
       <div id="tots"></div>
     </div>
   </div>
@@ -403,19 +435,21 @@ function vEdit(id) {
     <div class="row" style="margin-top:10px"><button data-act="add-item">+ Add line</button>
       ${db.pricebook.length ? `<select id="pb-add" style="width:auto"><option value="">+ From price book…</option>${db.pricebook.map(p => `<option value="${esc(p.id)}">${esc(p.name)} — ${money(p.price)}${p.unit ? '/' + esc(p.unit) : ''}</option>`).join('')}</select>` : ''}</div>
   </div>
-  <div class="card" style="margin-top:16px"><div class="field"><label for="e-notes">Notes for the customer <span class="hint">Scope, warranty, what's not included, change-order terms…</span></label><textarea id="e-notes" data-d="notes">${esc(d.notes)}</textarea></div></div>
+  <div class="card" style="margin-top:16px"><div class="field"><label for="e-notes">Notes for the customer <span class="hint">Scope, warranty, what's not included, change-order terms…</span></label><textarea id="e-notes" data-d="notes">${esc(d.notes)}</textarea></div>
+    <div class="row small"><span class="muted">Add standard wording:</span>${CLAUSES.map(([n], k) => `<button class="x chip" data-clause="${k}">+ ${esc(n)}</button>`).join('')}</div></div>
   ${inv ? `<div class="card" style="margin-top:16px"><div class="row spread"><h2>Payments</h2><button class="dark" data-act="pay">Record payment</button></div>
     ${(d.payments || []).length ? `<table><tbody>${d.payments.map((p, k) => `<tr><td>${esc(fmtDate(p.date))}</td><td>${esc(p.method)}</td><td class="n">${money(p.amount)}</td><td style="width:44px"><button class="x" data-del-pay="${k}" aria-label="Remove payment">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">No payments yet.</p>'}</div>` : ''}`;
 }
 function renderTotals(d) {
   const t = totals(d), el = $('#tots'); if (!el) return;
-  el.innerHTML = `<dl class="kv"><dt>Subtotal</dt><dd>${money(t.sub)}</dd>${t.disc ? `<dt>Discount</dt><dd>−${money(t.disc)}</dd>` : ''}<dt>Tax</dt><dd>${money(t.tax)}</dd><dt><b>Total</b></dt><dd style="font-size:20px">${money(t.total)}</dd>${d.kind === 'invoice' ? `<dt>Paid</dt><dd>${money(t.paid)}</dd><dt><b>Balance</b></dt><dd>${money(t.balance)}</dd>` : ''}</dl>`;
+  el.innerHTML = `<dl class="kv"><dt>Subtotal</dt><dd>${money(t.sub)}</dd>${t.disc ? `<dt>${esc(d.discountLabel || 'Discount')}</dt><dd>−${money(t.disc)}</dd>` : ''}<dt>Tax</dt><dd>${money(t.tax)}</dd><dt><b>Total</b></dt><dd style="font-size:20px">${money(t.total)}</dd>${d.kind === 'invoice' ? `<dt>Paid</dt><dd>${money(t.paid)}</dd><dt><b>Balance</b></dt><dd>${money(t.balance)}</dd>` : ''}</dl>`;
 }
 
 function defaultBid() {
   const st = S();
-  return { job: '', customerId: '', workers: 1, hours: 8, laborCost: st.laborCost, materials: [{ desc: '', qty: 1, cost: 0 }],
-    travel: 0, equipment: 0, disposal: 0, subs: 0, overhead: st.overhead, contingency: st.contingency, margin: st.margin };
+  return { job: '', customerId: '', style: 'flat', custParts: false, workers: 1, hours: 2, laborCost: st.laborCost, materials: [{ desc: '', qty: 1, cost: 0 }],
+    travel: st.tripCharge, supplies: st.shopSupplies, equipment: 0, disposal: 0, subs: 0, overhead: st.overhead, contingency: st.contingency, margin: st.margin,
+    discountPct: 0, discountLabel: 'Friend discount' };
 }
 const nf = (id, lbl, key, val, hint, attrs = '') => `<div class="field"><label for="${id}">${lbl}${hint ? ` <span class="hint">${hint}</span>` : ''}</label><input id="${id}" type="number" inputmode="decimal" step="any" ${attrs} data-b="${key}" value="${esc(val)}"></div>`;
 
@@ -426,24 +460,32 @@ function vBid() {
   <div class="grid g2" style="align-items:start">
     <div class="stack-gap">
       <div class="card"><h2>The job</h2>
-        <div class="field"><label for="b-job">Job name</label><input id="b-job" data-b="job" value="${esc(b.job)}" placeholder="e.g. Bathroom tile, 60 sq ft"></div>
-        <div class="field"><label for="b-cust">Customer</label><select id="b-cust" data-b="customerId">${custOptions(b.customerId)}</select></div></div>
+        <div class="field"><label for="b-job">Job name</label><input id="b-job" data-b="job" value="${esc(b.job)}" placeholder="e.g. Replace batteries on floor scrubber"></div>
+        <div class="field"><label for="b-cust">Customer</label><select id="b-cust" data-b="customerId">${custOptions(b.customerId)}</select></div>
+        <div class="field"><label for="b-style">How to charge <span class="hint">Flat rate is best when you can picture the whole job</span></label>
+          <select id="b-style" data-b="style"><option value="flat" ${b.style !== 'hourly' ? 'selected' : ''}>Flat rate — one price for the job</option><option value="hourly" ${b.style === 'hourly' ? 'selected' : ''}>Hourly — show hours × rate</option></select></div>
+        <label class="check"><input type="checkbox" data-b="custParts" ${b.custParts ? 'checked' : ''}> Customer is supplying the parts <span class="hint">You charge labor only. The invoice says your warranty covers labor, not their parts.</span></label></div>
       <div class="card"><h2>Labor</h2><div class="fields">
         ${nf('b-w', 'People', 'workers', b.workers)}${nf('b-h', 'Hours each', 'hours', b.hours, 'Add travel &amp; cleanup time')}
         ${nf('b-lc', 'Cost per hour $', 'laborCost', b.laborCost, 'What you pay each person')}</div></div>
-      <div class="card"><h2>Materials</h2>
+      <div class="card"><h2>${b.custParts ? 'Parts you supply (if any)' : 'Parts &amp; materials'}</h2>${b.custParts ? '<p class="small muted" style="margin-top:0">Leave empty when the customer bought the parts.</p>' : ''}
         <div class="scroll"><table class="items"><thead><tr><th>Item</th><th class="n" style="width:80px">Qty</th><th class="n" style="width:120px">Your cost</th><th style="width:44px"></th></tr></thead><tbody>
         ${b.materials.map((m, k) => `<tr><td><input data-m="${k}" data-f="desc" value="${esc(m.desc)}" placeholder="Item" aria-label="Item"></td><td><input data-m="${k}" data-f="qty" type="number" inputmode="decimal" step="any" value="${esc(m.qty)}" aria-label="Qty"></td><td><input data-m="${k}" data-f="cost" type="number" inputmode="decimal" step="0.01" value="${esc(m.cost)}" aria-label="Unit cost"></td><td><button class="x" data-del-mat="${k}" aria-label="Remove">✕</button></td></tr>`).join('')}
         </tbody></table></div>
         <div class="row" style="margin-top:10px"><button data-act="add-mat">+ Add material</button>
         ${db.pricebook.length ? `<select id="pb-mat" style="width:auto"><option value="">+ From price book…</option>${db.pricebook.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>` : ''}</div></div>
       <div class="card"><h2>Other job costs</h2><div class="fields">
-        ${nf('b-tr', 'Travel / fuel $', 'travel', b.travel)}${nf('b-eq', 'Equipment rental $', 'equipment', b.equipment)}
-        ${nf('b-di', 'Dump, permits $', 'disposal', b.disposal)}${nf('b-su', 'Subcontractors $', 'subs', b.subs)}</div></div>
+        ${nf('b-tr', 'Trip charge $', 'travel', b.travel, 'Gas &amp; drive time; own line')}${nf('b-sp', 'Shop supplies $', 'supplies', b.supplies, 'Cleaner, ties, solder, grease')}
+        ${nf('b-eq', 'Equipment rental $', 'equipment', b.equipment)}${nf('b-di', 'Disposal, recycling $', 'disposal', b.disposal)}${nf('b-su', 'Subcontractors $', 'subs', b.subs)}</div>
+        <p class="small muted" style="margin-bottom:0">Your tools aren't a line item. Overhead % (below) covers their wear.</p></div>
       <div class="card"><h2>Your business numbers</h2><div class="fields">
         ${nf('b-oh', 'Overhead %', 'overhead', b.overhead, 'Insurance, truck, tools, phone')}
         ${nf('b-co', 'Cushion %', 'contingency', b.contingency, 'For surprises')}
         ${nf('b-ma', 'Profit margin %', 'margin', b.margin, 'Share of the price you keep', 'max="90"')}</div></div>
+      <div class="card"><h2>Discount <span class="muted small">(optional)</span></h2>
+        <p class="small muted" style="margin-top:0">Show the full price, then the discount, so the customer sees what the work is worth.</p>
+        <div class="fields">${nf('b-dp', 'Discount %', 'discountPct', b.discountPct, '', 'min="0" max="100"')}
+        <div class="field"><label for="b-dl">Shown as</label><input id="b-dl" data-b="discountLabel" value="${esc(b.discountLabel || '')}" placeholder="Friend discount"></div></div></div>
     </div>
     <div class="card result" id="bidres"></div>
   </div>
@@ -472,9 +514,11 @@ function renderBidResult() {
   }
   if (c.minApplied) notes.push(`<div class="note">Your minimum job charge of ${money(st.minCharge)} was applied.</div>`);
   if (num(b.margin) < 15 && c.direct > 0) notes.push(`<div class="note bad">A margin under 15% leaves little room if the job runs long.</div>`);
-  const mini = $('#bidmini-p'); if (mini) mini.textContent = money(c.target);
+  if (c.discount > 0 && c.hours > 0) notes.push(`<div class="note">After the ${esc(b.discountLabel || 'discount')} you earn <b>${money(c.perHrFinal)}/hr</b>.</div>`);
+  const mini = $('#bidmini-p'); if (mini) mini.textContent = money(c.final);
   el.innerHTML = `<div class="muted">Bid this job at</div>
     <div class="price">${money(c.target)}</div>
+    ${c.discount > 0 ? `<div style="margin-top:6px">${esc(b.discountLabel || 'Discount')} −${money(c.discount)} → customer pays <b>${money(c.final)}</b> <span class="muted">(before tax)</span></div>` : ''}
     <div class="bar" aria-hidden="true">${seg.map(([, v, col]) => `<span style="width:${Math.max(0, v / T * 100)}%;background:${col}"></span>`).join('')}</div>
     <div class="legend">${seg.map(([n, v, col]) => `<span><i style="background:${col}"></i>${n} ${money(v)}</span>`).join('')}</div>
     <div class="tiers">
@@ -547,7 +591,7 @@ function vSettings() {
       <div class="fields">${tf('invPrefix', 'Invoice prefix')}${tf('nextInv', 'Next invoice #', 'number')}${tf('estPrefix', 'Estimate prefix')}${tf('nextEst', 'Next estimate #', 'number')}</div>
     </div>
     <div class="card"><h2>Pricing defaults</h2><p class="muted small" style="margin-top:0">Every new bid starts with these.</p>
-      <div class="fields">${tf('laborCost', 'Labor cost / hr $', 'number')}${tf('laborBill', 'Target billable rate / hr $', 'number')}${tf('overhead', 'Overhead %', 'number')}${tf('contingency', 'Cushion %', 'number')}${tf('margin', 'Profit margin %', 'number')}${tf('markup', 'Materials markup %', 'number', 'Shown on itemized bids')}</div>
+      <div class="fields">${tf('laborCost', 'Labor cost / hr $', 'number')}${tf('laborBill', 'Target billable rate / hr $', 'number')}${tf('overhead', 'Overhead %', 'number')}${tf('contingency', 'Cushion %', 'number')}${tf('margin', 'Profit margin %', 'number')}${tf('markup', 'Parts markup %', 'number', 'When you buy the parts')}${tf('tripCharge', 'Trip charge $', 'number')}${tf('shopSupplies', 'Shop supplies $', 'number')}${tf('warrantyDays', 'Labor warranty (days)', 'number')}</div>
     </div>
     <div class="card"><h2>Backup &amp; reports</h2>
       <p class="muted small" style="margin-top:0">Your data lives only on this device. Save a backup to OneDrive every week — on a phone, choose OneDrive in the share menu.</p>
@@ -556,7 +600,7 @@ function vSettings() {
       <div class="row" style="margin-top:18px"><button class="x danger" data-act="wipe">Erase all data on this device</button></div>
     </div>
   </div>
-  <div class="card" style="margin-top:16px"><div class="row spread"><h2>Price book</h2><button data-act="add-pb">+ Add item</button></div>
+  <div class="card" style="margin-top:16px"><div class="row spread"><h2>Price book</h2><div class="row"><button data-act="starter-pb">Add repair starter items</button><button data-act="add-pb">+ Add item</button></div></div>
     <p class="muted small" style="margin-top:0">Services and materials you use often. Pick them when bidding or invoicing.</p>
     ${db.pricebook.length ? `<div class="scroll"><table class="items"><thead><tr><th>Name</th><th style="width:90px">Unit</th><th class="n" style="width:120px">Your cost</th><th class="n" style="width:120px">You charge</th><th style="width:44px"></th></tr></thead><tbody>
     ${db.pricebook.map((p, k) => `<tr><td><input data-pb="${k}" data-f="name" value="${esc(p.name)}" aria-label="Name"></td><td><input data-pb="${k}" data-f="unit" value="${esc(p.unit)}" placeholder="hr, sq ft" aria-label="Unit"></td><td><input data-pb="${k}" data-f="cost" type="number" inputmode="decimal" step="0.01" value="${esc(p.cost)}" aria-label="Cost"></td><td><input data-pb="${k}" data-f="price" type="number" inputmode="decimal" step="0.01" value="${esc(p.price)}" aria-label="Price"></td><td><button class="x" data-del-pb="${k}" aria-label="Remove">✕</button></td></tr>`).join('')}
@@ -591,12 +635,14 @@ document.addEventListener('input', e => {
   const t = e.target, ds = t.dataset;
   if (t.id === 'docq') { docSearch = t.value; rerender(); const q = $('#docq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); return; }
   if (t.id === 'custq') { custSearch = t.value; rerender(); const q = $('#custq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); return; }
-  if (ds.b !== undefined && t.tagName !== 'SELECT') { db.bid[ds.b] = t.type === 'number' ? t.value : t.value; save(); renderBidResult(); return; }
+  if (ds.b !== undefined && t.type === 'checkbox') { db.bid[ds.b] = t.checked; save(); rerender(); return; }
+  if (ds.b !== undefined && t.tagName !== 'SELECT') { db.bid[ds.b] = t.value; save(); renderBidResult(); return; }
   if (ds.m !== undefined) { db.bid.materials[+ds.m][ds.f] = t.value; save(); renderBidResult(); return; }
   if (ds.r !== undefined) { db.rate[ds.r] = t.value; save(); renderRate(); return; }
   if (ds.s !== undefined) { S()[ds.s] = t.type === 'number' ? num(t.value) : t.value; save(); return; }
   if (ds.pb !== undefined) { db.pricebook[+ds.pb][ds.f] = t.value; save(); return; }
   const d = curDoc(); if (!d) return;
+  if (ds.d !== undefined && t.type === 'checkbox') { d[ds.d] = t.checked; save(); return; }
   if (ds.d !== undefined && t.tagName !== 'SELECT') { d[ds.d] = t.value; save(); renderTotals(d); return; }
   if (ds.i !== undefined) {
     const it = d.items[+ds.i]; it[ds.f] = t.value; save();
@@ -609,7 +655,7 @@ document.addEventListener('change', e => {
   if (t.matches('select[data-b], select[data-d]')) {
     const isBid = t.dataset.b !== undefined, obj = isBid ? db.bid : curDoc(), key = isBid ? t.dataset.b : t.dataset.d;
     if (t.value === '__new') { custDialog('', c => { obj[key] = c.id; save(); rerender(); }); t.value = obj[key] || ''; return; }
-    obj[key] = t.value; save(); return;
+    obj[key] = t.value; save(); if (isBid) renderBidResult(); return;
   }
   if (t.id === 'pb-add') { const p = db.pricebook.find(x => x.id === t.value); const d = curDoc(); if (p && d) { d.items = d.items.filter(i => i.desc || num(i.price)); d.items.push({ desc: p.name + (p.unit ? ` (per ${p.unit})` : ''), qty: 1, price: num(p.price) }); save(); rerender(); } return; }
   if (t.id === 'pb-mat') { const p = db.pricebook.find(x => x.id === t.value); if (p) { db.bid.materials = db.bid.materials.filter(m => m.desc || num(m.cost)); db.bid.materials.push({ desc: p.name, qty: 1, cost: num(p.cost) }); save(); rerender(); } return; }
@@ -666,11 +712,21 @@ document.addEventListener('click', async e => {
   if (ds.delItem !== undefined && d) { d.items.splice(+ds.delItem, 1); if (!d.items.length) d.items.push({ desc: '', qty: 1, price: 0 }); save(); rerender(); return; }
   if (ds.delPay !== undefined && d) { if (confirm('Remove this payment?')) { d.payments.splice(+ds.delPay, 1); save(); rerender(); } return; }
   if (ds.delMat !== undefined) { db.bid.materials.splice(+ds.delMat, 1); if (!db.bid.materials.length) db.bid.materials.push({ desc: '', qty: 1, cost: 0 }); save(); rerender(); return; }
+  if (ds.clause !== undefined && d) {
+    const txt = CLAUSES[+ds.clause][1]();
+    if (!(d.notes || '').includes(txt)) { d.notes = (d.notes ? d.notes.trimEnd() + '\n' : '') + txt; save(); const ta = $('#e-notes'); if (ta) ta.value = d.notes; }
+    return;
+  }
   if (ds.delPb !== undefined) { db.pricebook.splice(+ds.delPb, 1); save(); rerender(); return; }
   const c = d && cust(d.customerId);
   switch (ds.act) {
     case 'add-item': d.items.push({ desc: '', qty: 1, price: 0 }); save(); rerender(); $$('[data-f="desc"]').pop()?.focus(); break;
     case 'add-mat': db.bid.materials.push({ desc: '', qty: 1, cost: 0 }); save(); rerender(); $$('[data-m][data-f="desc"]').pop()?.focus(); break;
+    case 'starter-pb': {
+      const have = new Set(db.pricebook.map(p => p.name.toLowerCase())); let n = 0;
+      for (const [name, unit, cost, price] of STARTER_PB) if (!have.has(name.toLowerCase())) { db.pricebook.push({ id: uid(), name, unit, cost, price }); n++; }
+      save(); rerender(); toast(n ? `Added ${n} repair items — change the prices to yours` : 'Those items are already in your price book'); break;
+    }
     case 'add-pb': db.pricebook.push({ id: uid(), name: '', unit: '', cost: 0, price: 0 }); save(); rerender(); $$('[data-pb][data-f="name"]').pop()?.focus(); break;
     case 'reset-bid': if (confirm('Clear this bid and start a new one?')) { db.bid = defaultBid(); save(); rerender(); } break;
     case 'bid-est': docFromBid('estimate'); break;
@@ -693,7 +749,7 @@ document.addEventListener('click', async e => {
     }
     case 'copy': try { await navigator.clipboard.writeText(shareText(d)); toast('Message copied — paste it anywhere'); } catch (er) { toast('Copy was blocked by the browser'); } break;
     case 'convert': convertToInvoice(d); break;
-    case 'dup': { const n = newDoc(d.kind, { customerId: d.customerId, title: d.title, items: structuredClone(d.items), discount: d.discount, taxRate: d.taxRate, notes: d.notes, deposit: d.deposit }); location.hash = 'edit-' + n.id; break; }
+    case 'dup': { const n = newDoc(d.kind, { customerId: d.customerId, title: d.title, items: structuredClone(d.items), discount: d.discount, discountLabel: d.discountLabel, custParts: d.custParts, taxRate: d.taxRate, notes: d.notes, deposit: d.deposit }); location.hash = 'edit-' + n.id; break; }
     case 'del': if (confirm(`Delete ${d.number}? This cannot be undone.`)) { db.docs = db.docs.filter(x => x !== d); save(); location.hash = 'docs'; } break;
     case 'rm-logo': S().logo = ''; save(); rerender(); break;
     case 'backup': {

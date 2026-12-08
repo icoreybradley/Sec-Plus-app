@@ -11,6 +11,9 @@ It works offline and can be installed to your home screen. All data stays on you
   Recording a full payment turns the invoice into a PAID receipt.
 - **Send it:** Share PDF (opens your phone's share menu: OneDrive, Mail, Messages…), Email, Text, Print, Download PDF.
 - **Track it:** outstanding, overdue, collected this month and year, win rate, and real profit margin.
+- **Repair work:** flat-rate or hourly pricing, a "customer supplied the parts" option (prints a labor-only warranty note),
+  trip charge and shop supplies as their own lines, a named discount (e.g. "Friend discount") shown after the full price,
+  one-tap standard wording (flat rate, labor warranty, diagnostic fee, old parts), and repair starter items for the price book.
 - **Customers, price book, CSV export for taxes, backup/restore.**
 
 ## Run it

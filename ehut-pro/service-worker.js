@@ -1,5 +1,5 @@
 // Offline support: app files are cached so the app opens with no signal on a job site.
-const CACHE = 'ehut-pro-v1';
+const CACHE = 'ehut-pro-v2';
 const FILES = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icons/icon.svg', './icons/icon-192.png',
   './vendor/jspdf.umd.min.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
