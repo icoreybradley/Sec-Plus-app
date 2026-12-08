@@ -66,7 +66,10 @@ class Vpn extends EventEmitter {
     if (value.enabled && isPlaceholder(value)) value.enabled = false;
     settings.update({ proxy: value });
     let stored;
-    if (password !== undefined) stored = settings.setProxyPassword(password).stored;
+    // No username means no login: also erase any saved password, so an old
+    // password never lingers (an empty password box otherwise means "keep").
+    if (!value.username) stored = settings.setProxyPassword('').stored;
+    else if (password !== undefined) stored = settings.setProxyPassword(password).stored;
     await this.apply();
     return { ok: true, passwordStored: stored };
   }

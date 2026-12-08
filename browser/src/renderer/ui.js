@@ -178,7 +178,7 @@ function fillVpnForm() {
   f.port.value = v.port;
   f.username.value = v.username;
   f.password.value = '';
-  f.password.placeholder = v.hasPassword ? '•••••• (saved)' : '';
+  f.password.placeholder = v.hasPassword ? '•••••• saved (clear Username to delete)' : '';
   f.bypass.value = v.bypass;
   showMessage($('#vpn-saved'), '');
 }
