@@ -165,6 +165,21 @@ class TabManager(
         Toast.makeText(context, "Downloading $name", Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * Strict by default. When you turn blocking OFF for a site (because videos
+     * or the page don't work), that site also gets the two things embedded
+     * video players most often need:
+     *   - third-party cookies (players hosted on another domain use them), and
+     *   - "compatibility" mixed content: an https page may play http video
+     *     (but scripts still must be https).
+     */
+    private fun applySiteCompatibility(view: WebView, host: String) {
+        val relaxed = adBlocker.isSiteAllowed(host)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, relaxed)
+        view.settings.mixedContentMode =
+            if (relaxed) WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE else WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    }
+
     /** Opens mailto:, tel:, maps links etc. in the right app, safely. */
     private fun openExternal(uri: Uri): Boolean {
         val intent = if (uri.scheme == "intent") {
@@ -222,6 +237,7 @@ class TabManager(
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             tab.pageHost = UrlInput.hostOf(url)
             tab.blocked.set(0)
+            applySiteCompatibility(view, tab.pageHost)
             changed()
         }
 
@@ -259,8 +275,20 @@ class TabManager(
             callback.invoke(origin, false, false)
         }
 
+        /**
+         * Camera and microphone are always denied. The one thing we allow is
+         * "protected media": the copy protection (DRM) that streaming services
+         * like Netflix, Tubi or Peacock need to play movies. Chrome allows it
+         * by default too. Only for https pages, never for insecure http ones.
+         */
         override fun onPermissionRequest(request: PermissionRequest) {
-            request.deny()
+            val drmOnly = request.resources.isNotEmpty() &&
+                request.resources.all { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+            if (drmOnly && request.origin?.scheme == "https") {
+                request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
+            } else {
+                request.deny()
+            }
         }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {

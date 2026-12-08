@@ -42,6 +42,13 @@
         android:textSize="16sp" />
 
     <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Video or page not loading? Turn blocking off for this site. That also lets the site's video player use cookies and older http video."
+        android:textColor="@color/muted"
+        android:textSize="12sp" />
+
+    <TextView
         android:id="@+id/sh_stats"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
